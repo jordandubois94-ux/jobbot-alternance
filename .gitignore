@@ -1,0 +1,32 @@
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Données personnelles : ne jamais publier ---
+profile.yaml
+resumes/*
+!resumes/.gitkeep
+outputs/*
+!outputs/.gitkeep
+data/*
+!data/.gitkeep
+
+# --- Sessions de navigateur (cookies, connexions LinkedIn / Workday) ---
+.playwright_session/
+.browser-profile/
+*-browser-profile/
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# --- Divers ---
+*.log
+.DS_Store
+resumes/*.md
+resumes/*.pdf
+projet_pour_claude.*

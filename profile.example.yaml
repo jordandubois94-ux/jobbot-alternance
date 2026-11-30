@@ -1,0 +1,67 @@
+# Modèle de profile.yaml (données fictives). Copie ce fichier en `profile.yaml` et remplis-le.
+# Le vrai profile.yaml est ignoré par Git : il contient tes données personnelles.
+# Si tu as déjà un profile.yaml, garde-le tel quel : le format est le même.
+
+personal:
+  first_name: "Prénom"
+  last_name: "Nom"
+  full_name: "Prénom Nom"
+  email: "prenom.nom@example.com"
+  phone: "+33 6 00 00 00 00"
+  phone_local: "06 00 00 00 00"
+  city: "Villejuif"              # ville de ton domicile : utilisée dans la lettre et les formulaires
+  postal_code: "94800"           # nouveau : formulaires + en-tête de la lettre
+  region: "Île-de-France"
+  country: "France"
+  linkedin: "https://www.linkedin.com/in/ton-profil/"
+  work_authorization: "Citoyen français / Autorisé à travailler en France sans visa"
+
+target_role:
+  title: "Web Developer Full-Stack - Alternance (3e année / Bac+3)"
+  contract_type: "Alternance / Contrat d'apprentissage"
+  availability: "À partir de 09/2027"
+  start_date: "2027-09-01"       # nouveau : champs « date de début » des formulaires
+  level: "Bac+3 (Bachelor 3)"    # nouveau : champs « niveau d'études »
+  rhythm: "2 semaines en entreprise / 1 semaine en cours"
+  preferred_locations: ["Île-de-France", "Paris"]
+  summary: >
+    Étudiant en B2 d'informatique à Efrei Paris, je recherche une alternance de développeur web / full-stack
+    pour ma 3e année (Bac+3) à partir de septembre 2027 en Île-de-France.
+
+education:
+  - institution: "Efrei Paris"
+    degree: "Bachelor / Programme informatique (B2)"
+    location: "Villejuif, France"
+    start_date: "2025-09"
+    end_date: "Présent"
+
+experience:
+  - title: "Web Developer Intern"
+    company: "Entreprise"
+    start_date: "2026-05"
+    end_date: "2026-06"
+    bullets:
+      - "Décris ici une réalisation concrète, avec les vraies technologies utilisées"
+
+projects:
+  - name: "Nom du projet"
+    technologies: ["Java", "POO"]
+    description: "Une phrase simple sur ce que fait le projet."
+
+skills:
+  web_development: ["HTML", "CSS", "JavaScript", "PHP"]
+  programming_languages: ["Java", "Python", "C"]
+  databases_concepts: ["MySQL", "SQL"]
+  tools: ["Git"]
+
+languages:
+  - language: "Français"
+    level: "Langue maternelle"
+  - language: "Anglais"
+    level: "À renseigner avec le MÊME niveau que sur ton CV maître"
+
+voice_notes:
+  tone: "Direct, concret, curieux et motivé"
+  instructions: >
+    Rédige en français simple et direct. Appuie-toi uniquement sur les faits réels de mon parcours.
+    N'invente aucune compétence et ne cite aucune technologie absente de mon CV maître.

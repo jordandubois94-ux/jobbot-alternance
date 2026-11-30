@@ -1,0 +1,5 @@
+Étudiant en deuxième année d'informatique à Efrei Paris, je recherche une alternance de développeur web full-stack pour ma troisième année (Bac+3), à partir de septembre 2027, en Île-de-France. Le rythme prévu est de 2 semaines en entreprise et 1 semaine en cours. Votre offre « {title} » chez {company} correspond à ce que je cherche.
+
+J'ai déjà une première expérience du développement full-stack. Lors de mon stage chez Ptitangescrap, j'ai refait le site de l'entreprise (boutique en ligne et réservation d'ateliers) en HTML, CSS, JavaScript, PHP et MySQL. À l'école, j'ai aussi réalisé des projets en Java, Python, MySQL et C, dont plusieurs en équipe.
+
+Je suis sérieux, autonome et j'aime comprendre le besoin avant de coder, un réflexe acquis en restauration puis en stage. Je serais heureux de vous rencontrer pour vous présenter mon parcours et mes projets, et de rejoindre {company} en septembre 2027.

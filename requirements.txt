@@ -1,0 +1,8 @@
+# Dépendances d'exécution du bot (Python 3.10+)
+playwright>=1.45        # navigateur piloté (scraping, PDF, dépôt de candidature)
+pyyaml>=6.0             # lecture de profile.yaml et config/search.yaml
+openai>=1.40            # client compatible OpenAI (Groq par défaut)
+python-dotenv>=1.0      # charge automatiquement le fichier .env
+requests>=2.31          # appels HTTP simples (LinkedIn invité)
+beautifulsoup4>=4.12    # lecture du HTML des annonces
+pypdf>=4.0              # vérification que chaque PDF fait bien 1 page

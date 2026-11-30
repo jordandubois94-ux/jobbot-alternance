@@ -1,0 +1,46 @@
+# Recherche et filtrage des offres (étape 1). Rien de personnel ici : ce fichier peut être versionné.
+
+# Sources interrogées par `python -m jobbot search` (modifiable avec --sources).
+sources: [wttj, hellowork, linkedin]
+
+# Requêtes envoyées à chaque site (une recherche par requête x lieu).
+queries:
+  - "alternance développeur web"
+  - "alternance développeur full stack"
+  - "alternance développeur front end"
+  - "alternance développeur back end php"
+  - "apprenti développeur web"
+
+# Lieux (LinkedIn comprend « Paris, Île-de-France, France » ; les autres sites, le nom de ville).
+locations:
+  - "Paris"
+  - "Île-de-France"
+
+# Nombre maximal d'offres NOUVELLES lues par source et par exécution (limite aussi le temps de scraping).
+max_results_per_source: 40
+
+# Réglages propres à chaque site. Les URL de recherche sont modifiables ici si un site change ses filtres.
+# Variables disponibles : {query} et {location}.
+sites:
+  linkedin:
+    max_age_days: 14     # offres publiées depuis N jours
+    pages: 2             # pages de résultats (25 offres) par requête et par lieu
+  wttj:
+    search_url: "https://www.welcometothejungle.com/fr/jobs?query={query}&refinementList%5Bcontract_type%5D%5B%5D=apprenticeship&aroundQuery={location}"
+  hellowork:
+    search_url: "https://www.hellowork.com/fr-fr/emploi/recherche.html?k={query}&l={location}&c=Alternance"
+
+# Règles de filtrage strict (voir jobbot/filtering/rules.py).
+filters:
+  # Début d'alternance le plus tôt acceptable : une offre qui annonce explicitement une date
+  # AVANT celle-ci est refusée (ex. « septembre 2026 »). Sans date dans l'annonce : conservée.
+  earliest_start: "2027-06-01"
+  # Rythmes acceptés (entreprise/école) : 2s/1s = 2 semaines en entreprise / 1 semaine en cours.
+  # Un rythme explicite différent (3j/2j, 4j/1j, 1s/1s...) refuse l'offre.
+  accepted_rhythms: ["2s/1s"]
+  require_idf: true      # Île-de-France uniquement
+  strict_web: false      # true : refuse aussi « développeur Java/Python » sans mot « web »
+  # Listes optionnelles pour affiner sans toucher au code :
+  extra_title_exclude: []        # ex. ["wordpress", "magento"]
+  extra_school_keywords: []      # ex. ["nom d'une école à bloquer"]
+  extra_places: []               # villes d'Île-de-France à ajouter
