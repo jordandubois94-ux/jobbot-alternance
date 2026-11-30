@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS offers (
 );
 CREATE INDEX IF NOT EXISTS idx_offers_status ON offers(status);
 CREATE INDEX IF NOT EXISTS idx_offers_fingerprint ON offers(fingerprint);
+-- Pistes (alternance / stage) qui ont déjà examiné chaque URL : une offre rejetée comme
+-- « stage (pas une alternance) » doit quand même être examinée par la piste stage.
+CREATE TABLE IF NOT EXISTS seen (
+    key  TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    PRIMARY KEY (key, kind)
+);
 """
 
 
@@ -62,13 +69,25 @@ class OfferStore:
         self._db = sqlite3.connect(str(path))
         self._db.row_factory = sqlite3.Row
         self._db.executescript(_SCHEMA)
+        # Base créée avant les pistes : tout ce qui existe a été examiné comme alternance.
+        self._db.execute("INSERT OR IGNORE INTO seen (key, kind) SELECT key, 'alternance' FROM offers")
+        self._db.commit()
 
     def close(self) -> None:
         self._db.close()
 
     # --- Lecture ---------------------------------------------------------
-    def is_known(self, key: str) -> bool:
-        row = self._db.execute("SELECT 1 FROM offers WHERE key = ?", (key,)).fetchone()
+    def is_known(self, key: str, kind: str | None = None) -> bool:
+        """Offre déjà traitée ? Avec `kind` : déjà examinée par CETTE piste, ou retenue par une autre
+        (une offre retenue / envoyée n'est jamais réévaluée, pour ne pas écraser son statut)."""
+        if kind is None:
+            row = self._db.execute("SELECT 1 FROM offers WHERE key = ?", (key,)).fetchone()
+            return row is not None
+        row = self._db.execute(
+            "SELECT 1 FROM seen WHERE key = ? AND kind = ? "
+            "UNION SELECT 1 FROM offers WHERE key = ? AND status != 'rejected'",
+            (key, kind, key),
+        ).fetchone()
         return row is not None
 
     def is_duplicate(self, offer: JobOffer) -> bool:
@@ -115,6 +134,7 @@ class OfferStore:
             (offer.key, offer.fingerprint, offer.source, offer.url, offer.title, offer.company,
              status, reason, folder, json.dumps(offer.to_dict(), ensure_ascii=False), now, now),
         )
+        self._db.execute("INSERT OR IGNORE INTO seen (key, kind) VALUES (?, ?)", (offer.key, offer.kind))
         self._db.commit()
 
     def update(self, key: str, *, status: str | None = None, reason: str | None = None,

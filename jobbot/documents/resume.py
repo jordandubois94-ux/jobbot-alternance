@@ -61,7 +61,9 @@ def replace_accroche(md: str, new_text: str) -> str:
 # --------------------------------------------------------------------------
 def _inline(text: str) -> str:
     escaped = html.escape(text, quote=False)
-    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+    # [texte](https://...) -> lien cliquable dans le PDF
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s\"]+)\)", r'<a href="\2">\1</a>', escaped)
 
 
 def md_to_html_body(md: str) -> str:
@@ -120,6 +122,7 @@ h1 { font-size: calc(var(--fs) * 2.0); margin: 0 0 calc(2px * var(--gap)); lette
 p { margin: 2px 0; }
 .tagline { font-weight: 600; font-size: calc(var(--fs) * 1.1); margin: 0; }
 .contact { color: #444; font-size: calc(var(--fs) * .95); margin: 0 0 calc(6px * var(--gap)); }
+a { color: inherit; text-decoration: none; }
 h2 { font-size: calc(var(--fs) * 1.12); letter-spacing: .6px; border-bottom: 1px solid #888;
      padding-bottom: 1px; margin: calc(9px * var(--gap)) 0 calc(3px * var(--gap)); }
 .role { display: flex; justify-content: space-between; gap: 12px; font-weight: 700;
@@ -145,9 +148,15 @@ Règles absolues :
 - Français simple, naturel, direct. 2 ou 3 phrases, entre 40 et 70 mots.
 - Tu t'appuies UNIQUEMENT sur les faits du CV maître fourni. Tu n'inventes rien : ni compétence, ni outil, ni expérience, ni chiffre.
 - Technologies autorisées (liste complète) : {allowed}. Tu ne cites AUCUNE autre technologie, même si l'offre en parle. Tu ne recopies aucun mot technique ou compliqué de l'offre.
-- Tu gardes : étudiant en B2 d'informatique à Efrei Paris, première expérience full-stack en stage, recherche d'une alternance à partir de 09/2027 en Île-de-France.
+- Tu gardes : étudiant en B2 d'informatique à Efrei Paris, première expérience full-stack en stage.
+- Ce que l'étudiant recherche pour CETTE candidature : {goal}. Tu ne mentionnes que cette recherche-là (pas l'autre type de contrat du CV maître).
 - Tu peux seulement adapter l'angle au poste visé, en restant sur des faits du CV.
+- Pas d'exagération : jamais « je maîtrise », « expert », « solide expérience ». Un cours suivi reste un cours
+  (ne le transforme pas en réalisation), et une technologie n'est associée qu'au projet où le CV la cite.
 Réponds UNIQUEMENT avec l'accroche : un seul paragraphe, sans titre, sans guillemets, sans liste."""
+
+DEFAULT_GOAL = ("une alternance de développeur web / full-stack à partir de septembre 2027 (09/2027), "
+                "en Île-de-France, rythme 2 semaines en entreprise / 1 semaine en cours")
 
 _USER = """CV MAÎTRE (seule source de faits autorisée) :
 {master}
@@ -170,14 +179,14 @@ def _validate_accroche(text: str, allowed: set[str], reference: str) -> list[str
     if "efrei" not in norm(text):
         problems.append("Efrei Paris doit apparaître")
     if "2027" not in text:
-        problems.append("la date de début (09/2027) doit apparaître")
+        problems.append("l'année 2027 (période recherchée) doit apparaître")
     if "\n" in text.strip():
         problems.append("un seul paragraphe attendu")
     return problems
 
 
 def tailor_accroche(llm: LLMClient | None, offer: JobOffer, master_md: str, profile_text: str,
-                    retries: int = 2) -> tuple[str, list[str]]:
+                    retries: int = 2, goal: str = DEFAULT_GOAL) -> tuple[str, list[str]]:
     """Retourne (accroche, flags). En cas d'échec, l'accroche du CV maître est conservée."""
     current = get_accroche(master_md)
     if llm is None:
@@ -186,7 +195,7 @@ def tailor_accroche(llm: LLMClient | None, offer: JobOffer, master_md: str, prof
     allowed = guard.allowed_tech(master_md, profile_text)
     reference = master_md + "\n" + profile_text
     excerpt = guard.redact_unknown_tech(truncate(offer.description, 1200), allowed)
-    system = _SYSTEM.format(allowed=", ".join(guard.display_names(allowed)) or "aucune")
+    system = _SYSTEM.format(allowed=", ".join(guard.display_names(allowed)) or "aucune", goal=goal)
     feedback = ""
     for attempt in range(retries + 1):
         prompt = _USER.format(

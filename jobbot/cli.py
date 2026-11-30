@@ -1,6 +1,6 @@
 """Ligne de commande : `python -m jobbot <commande>`.
 
-    search     étape 1 : cherche, filtre strictement et mémorise les offres
+    search     étape 1 : cherche (alternance + stage), filtre strictement et mémorise les offres
     generate   étape 2 : crée le dossier CV + lettre de chaque offre retenue
     apply      étapes 3 + 4 : validation humaine des PDF, puis dépôt automatique
     run        enchaîne search -> generate -> apply
@@ -26,7 +26,7 @@ from .submission.linkedin_auth import interactive_login
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="jobbot", description="Agent de recherche d'alternance et de candidature.")
+    parser = argparse.ArgumentParser(prog="jobbot", description="Agent de recherche d'alternance / de stage et de candidature.")
     parser.add_argument("-v", "--verbose", action="store_true", help="affiche les détails techniques")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -34,6 +34,8 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("--sources", help="liste séparée par des virgules (ex. wttj,hellowork,linkedin)")
         p.add_argument("--max", type=int, dest="max_results", help="offres nouvelles max par source")
         p.add_argument("--no-ai", action="store_true", help="n'utilise pas le LLM (règles de filtrage seules)")
+        p.add_argument("--track", choices=["alternance", "stage"], action="append",
+                       help="ne cherche que cette piste (répétable ; par défaut : toutes les pistes actives)")
 
     p = sub.add_parser("search", help="étape 1 : recherche + filtrage")
     add_search_args(p)
@@ -58,6 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("add", help="ajoute une offre à partir de son URL")
     p.add_argument("url")
     p.add_argument("--force", action="store_true", help="ignore le verdict des filtres")
+    p.add_argument("--kind", choices=["alternance", "stage"], help="force la piste (sinon : essaie toutes les pistes)")
     p.add_argument("--no-ai", action="store_true")
 
     p = sub.add_parser("status", help="liste les offres mémorisées")
@@ -73,6 +76,8 @@ def _parser() -> argparse.ArgumentParser:
 def _print_search_report(report) -> None:
     print("\n" + "=" * 60)
     print(f"Offres lues : {report.scanned} | retenues : {len(report.kept)} | rejetées : {report.rejected}")
+    for kind, scanned in sorted(report.scanned_by_kind.items()):
+        print(f"  {kind:<10} lues : {scanned:>3} | retenues : {report.kept_by_kind.get(kind, 0)}")
     if report.reasons:
         print("Raisons de rejet :")
         for reason, count in report.reasons.most_common():
@@ -114,7 +119,7 @@ def _dispatch(args: argparse.Namespace, settings, store: OfferStore) -> int:
     if command == "search":
         sources = args.sources.split(",") if args.sources else None
         report = run_search(settings, store, sources=sources, max_per_source=args.max_results,
-                            use_ai=not args.no_ai, dry_run=args.dry_run, recheck=args.recheck)
+                            use_ai=not args.no_ai, dry_run=args.dry_run, recheck=args.recheck, tracks=args.track)
         _print_search_report(report)
     elif command == "generate":
         run_generate(settings, store, load_profile(settings), limit=args.limit, use_ai=not args.no_ai)
@@ -124,19 +129,21 @@ def _dispatch(args: argparse.Namespace, settings, store: OfferStore) -> int:
     elif command == "run":
         profile = load_profile(settings)
         sources = args.sources.split(",") if args.sources else None
-        report = run_search(settings, store, sources=sources, max_per_source=args.max_results, use_ai=not args.no_ai)
+        report = run_search(settings, store, sources=sources, max_per_source=args.max_results,
+                            use_ai=not args.no_ai, tracks=args.track)
         _print_search_report(report)
         bundles = run_generate(settings, store, profile, limit=args.limit, use_ai=not args.no_ai)
         if bundles:
             run_apply(settings, store, profile, limit=args.limit, submit=not args.no_submit, use_ai=not args.no_ai)
     elif command == "add":
-        add_offer_from_url(settings, store, args.url, force=args.force, use_ai=not args.no_ai)
+        add_offer_from_url(settings, store, args.url, force=args.force, use_ai=not args.no_ai, kind=args.kind)
     elif command == "status":
         items = store.list(args.status) if args.status else store.list()
         if not items:
             print("Aucune offre mémorisée.")
         for item in items:
-            print(f"[{item.status:<9}] {item.offer.title[:50]:<50} | {item.offer.company[:24]:<24} | {item.reason[:70]}")
+            print(f"[{item.status:<9}] {item.offer.kind[:5]:<5} | {item.offer.title[:46]:<46} | "
+                  f"{item.offer.company[:22]:<22} | {item.reason[:64]}")
         print("\nTotaux :", ", ".join(f"{k}={v}" for k, v in sorted(store.counts().items())) or "aucun")
     elif command == "models":
         llm = make_llm(settings, required=True)

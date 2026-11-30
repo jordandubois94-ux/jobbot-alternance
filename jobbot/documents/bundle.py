@@ -59,13 +59,15 @@ def next_folder(outputs_dir: Path, offer: JobOffer) -> Path:
 
 def info_text(offer: JobOffer, flags: list[str], today: date) -> str:
     lines = [
+        f"TYPE : {offer.kind.upper()}",
         f"OFFRE : {offer.title}",
         f"ENTREPRISE : {offer.company}",
         f"LIEU : {offer.location or 'non précisé'}",
         f"CONTRAT : {offer.contract or 'non précisé'}",
         f"SOURCE : {offer.source}",
         f"PUBLIÉE : {offer.posted_at or 'non précisé'}",
-        f"RYTHME DÉTECTÉ : {offer.rhythm or 'non précisé'}",
+        (f"DURÉE DÉTECTÉE : {offer.duration or 'non précisée'}" if offer.kind == "stage"
+         else f"RYTHME DÉTECTÉ : {offer.rhythm or 'non précisé'}"),
         f"DÉBUT DÉTECTÉ : {offer.start_date or 'non précisé'}",
         f"URL : {offer.url}",
     ]
@@ -82,12 +84,14 @@ def generate_bundle(offer: JobOffer, *, llm: LLMClient | None, settings: Setting
                     master_md: str, renderer: PdfRenderer, today: date | None = None) -> Bundle:
     """Génère le dossier complet d'une offre. Lève DocumentError si une page A4 est impossible."""
     today = today or date.today()
+    profile = profile.for_kind(offer.kind)      # stage : objectif, dates et contrat du stage
     folder = next_folder(settings.outputs_dir, offer)
     folder.mkdir(parents=True, exist_ok=True)
     flags = list(offer.flags)
 
     # 1. CV : seule l'accroche change
-    accroche, accroche_flags = resume.tailor_accroche(llm, offer, master_md, profile.facts_text())
+    accroche, accroche_flags = resume.tailor_accroche(llm, offer, master_md, profile.facts_text(),
+                                                      goal=profile.search_goal)
     flags += accroche_flags
     cv_md = resume.replace_accroche(master_md, accroche)
     cv_pdf = folder / f"CV_{profile.file_suffix}.pdf"

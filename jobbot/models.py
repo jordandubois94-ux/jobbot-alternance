@@ -19,9 +19,11 @@ class JobOffer:
     description: str = ""
     posted_at: str = ""
     apply_url: str = ""         # URL externe de candidature, si connue
+    kind: str = "alternance"    # piste de recherche : "alternance" ou "stage" (voir jobbot/tracks.py)
     # Renseignés par le filtrage
     rhythm: str = ""
     start_date: str = ""
+    duration: str = ""          # stage : durée annoncée
     flags: list[str] = field(default_factory=list)
 
     @property

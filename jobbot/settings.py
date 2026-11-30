@@ -117,7 +117,7 @@ class Settings:
 def load_yaml(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise ConfigError(f"Fichier introuvable : {path}")
-    with open(path, encoding="utf-8") as handle:
+    with open(path, encoding="utf-8-sig") as handle:    # -sig : tolère le BOM du Bloc-notes
         data = yaml.safe_load(handle) or {}
     if not isinstance(data, dict):
         raise ConfigError(f"Le fichier {path} doit contenir un dictionnaire YAML.")
@@ -137,7 +137,8 @@ def load_resume_master(settings: Settings) -> str:
             "Copie ton CV Markdown dans resumes\\resume_master.md "
             "(ou définis RESUME_MASTER_PATH dans .env)."
         )
-    return path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    # utf-8-sig : retire le BOM qu'ajoute le Bloc-notes Windows (sinon « # Nom » s'affiche tel quel dans le PDF)
+    return path.read_text(encoding="utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
 
 
 _settings: Settings | None = None

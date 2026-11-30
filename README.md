@@ -1,8 +1,11 @@
-# jobbot — agent de recherche d'alternance et de candidature
+# jobbot — agent de recherche d'alternance / de stage et de candidature
 
-Bot Python qui automatise la recherche d'une alternance **développeur web / full-stack**
-(3e année, Bac+3, à partir de **septembre 2027**, Île-de-France, rythme **2 semaines en entreprise /
-1 semaine en cours**) en 4 étapes, avec **une validation humaine obligatoire avant tout envoi**.
+Bot Python qui automatise, sur **deux pistes**, la recherche d'un poste de **développeur web / full-stack** en Île-de-France :
+
+* **Alternance** : 3e année (Bac+3), à partir de **septembre 2027**, rythme **2 semaines en entreprise / 1 semaine en cours** ;
+* **Stage** : du **28 avril au 18 juin 2027**.
+
+Il fonctionne en 4 étapes, avec **une validation humaine obligatoire avant tout envoi**.
 
 ```
  1. SEARCH     scraping (WTTJ, HelloWork, LinkedIn) + filtrage strict + mémoire anti-doublons
@@ -40,11 +43,11 @@ python -m jobbot run                  # enchaîne tout (search -> generate -> ap
 
 | Commande | Rôle |
 |---|---|
-| `search [--sources wttj,hellowork,linkedin] [--max 40] [--dry-run] [--recheck] [--no-ai]` | Étape 1. `--dry-run` : affiche sans rien mémoriser. `--recheck` : réexamine les offres déjà vues (après avoir changé les règles). |
+| `search [--track alternance\|stage] [--sources wttj,hellowork,linkedin] [--max 40] [--dry-run] [--recheck] [--no-ai]` | Étape 1, sur toutes les pistes actives (ou seulement celle de `--track`). `--dry-run` : affiche sans rien mémoriser. `--recheck` : réexamine les offres déjà vues (après avoir changé les règles). |
 | `generate [--limit N] [--no-ai]` | Étape 2. `--no-ai` : CV maître inchangé + lettre `config\lettre_modele.txt`. |
 | `apply [--folder 03] [--limit N] [--no-submit] [--no-ai]` | Étapes 3 + 4. `--folder` accepte un chemin, un nom ou un préfixe (`03`) et fonctionne aussi avec les dossiers de l'ancien projet. |
-| `add <url> [--force]` | Ajoute une offre à la main (ex. un lien LinkedIn) et lui applique les mêmes filtres. |
-| `status [--status kept]` | Liste les offres mémorisées et leur statut. |
+| `add <url> [--kind alternance\|stage] [--force]` | Ajoute une offre à la main (ex. un lien LinkedIn) et lui applique les mêmes filtres. Sans `--kind`, elle est essayée sur chaque piste. |
+| `status [--status kept]` | Liste les offres mémorisées, leur piste (`alter.` / `stage`) et leur statut. |
 | `models` | Liste les modèles LLM disponibles chez ton fournisseur. |
 | `login linkedin` | Connexion manuelle unique à LinkedIn (la session est mémorisée). |
 
@@ -64,9 +67,10 @@ job-application-agent/
 ├── requirements-dev.txt    + pytest
 ├── profile.example.yaml    modèle de ton profil (ton vrai profile.yaml reste local)
 ├── config/
-│   ├── search.yaml         requêtes, lieux, sites, règles de filtrage (rien de personnel)
-│   └── lettre_modele.txt   lettre de secours en 3 paragraphes ({company}, {title})
-├── resumes/                ton CV maître Markdown (resume_master.md) — ignoré par Git
+│   ├── search.yaml         requêtes, lieux, sites, règles de filtrage, section `stage:` (rien de personnel)
+│   ├── lettre_modele.txt   lettre de secours ALTERNANCE en 3 paragraphes ({company}, {title})
+│   └── lettre_modele_stage.txt  lettre de secours STAGE
+├── resumes/                CV Markdown de secours (resume_master.md) — ignoré par Git
 ├── data/                   base SQLite des offres vues (jobbot.db) — ignoré par Git
 ├── outputs/candidatures/   un dossier par offre : CV, lettre, infos — ignoré par Git
 ├── jobbot/
@@ -76,13 +80,14 @@ job-application-agent/
 │   ├── storage.py          mémoire SQLite (anti-doublons, statuts)
 │   ├── textutils.py        normalisation de texte, clés d'URL, dates en français
 │   ├── llm.py              client LLM : 429/TPM, reasoning_effort, modèles de secours
+│   ├── tracks.py           pistes de recherche (alternance, stage) lues dans search.yaml
 │   ├── pipeline.py         orchestration des 4 étapes
 │   ├── cli.py              commandes
 │   ├── scraping/           ÉTAPE 1a — wttj.py, hellowork.py, linkedin.py, common.py, base.py
 │   ├── filtering/          ÉTAPE 1b — rules.py (règles strictes), ai_review.py (veto IA)
-│   ├── documents/          ÉTAPE 2  — resume.py, cover_letter.py, guard.py, pdf.py, bundle.py
+│   ├── documents/          ÉTAPE 2  — cv_source.py (CV depuis profile.yaml), resume.py, cover_letter.py, guard.py, pdf.py, bundle.py
 │   └── submission/         ÉTAPES 3+4 — review.py, linkedin_auth.py, forms.py, applier.py, browser.py
-└── tests/                  130+ tests (filtrage, LLM, PDF, formulaires, dépôt de bout en bout)
+└── tests/                  170+ tests (filtrage, pistes, LLM, PDF, formulaires, dépôt de bout en bout)
 ```
 
 ## Étape 1 — filtrage strict
@@ -101,11 +106,35 @@ absente n'est pas un motif de rejet : elle devient un *point d'attention* affich
 | Début | date de début explicite avant juin 2027, ou « démarrage immédiat » |
 
 Tout se règle dans `config/search.yaml` (rythmes acceptés, date la plus tôt, mode `strict_web`, listes d'exclusions…).
+
+### Piste stage
+
+La section `stage:` de `config/search.yaml` a ses propres requêtes et URL de recherche (filtre « stage » de WTTJ, de HelloWork,
+et `f_JT=I` sur LinkedIn). Les lieux et les réglages communs sont repris de la configuration générale. Contrat, école/CFA, poste,
+lieu et niveau suivent les mêmes règles que pour l'alternance, puis :
+
+| Règle | Rejeté si… |
+|---|---|
+| Contrat | alternance, CDI, CDD/intérim, ou contrat non identifié comme stage (« stage ou alternance » : gardé + point d'attention) |
+| Fin d'études | stage de fin d'études / PFE (réservé aux Bac+5) |
+| Durée | durée annoncée > `max_duration_months` (3 mois par défaut). Plus longue que ta période mais sous la limite : gardée, « à négocier » |
+| Début | date explicite avant le mois de `available_from`, ou moins de 4 semaines avant `available_until`, ou « démarrage immédiat » |
+
+Le rythme d'alternance n'est pas contrôlé pour un stage. Pour désactiver la piste : `stage: enabled: false`.
+La mémoire est tenue **par piste** : une offre de stage rejetée par l'alternance (« pas une alternance ») est bien réexaminée
+par la piste stage, mais une offre déjà retenue ou envoyée n'est jamais réévaluée.
+
+Pour le stage, la section `internship_role` de `profile.yaml` remplace `target_role` : dates de début et de fin pour les
+formulaires, objectif de recherche donné à l'IA pour l'accroche du CV et la lettre, objet « candidature pour un stage ».
 Une contre-vérification par le LLM (`ai_review.py`) peut **refuser** une offre, jamais en accepter une, et uniquement si
 elle cite un passage qui existe vraiment dans l'annonce.
 
 ## Étape 2 — CV et lettre, sans invention
 
+* **Source du CV** : le CV est construit à partir de **`profile.yaml`** (sections `education`, `experience`, `projects`,
+  `skills`, `languages`, `interests`). Le titre et l'accroche viennent de `target_role` pour l'alternance et de
+  `internship_role` pour le stage. Modifie ces sections pour changer le CV. `resumes/resume_master.md` ne sert plus que de
+  secours si `profile.yaml` ne contient ni `education` ni `experience`.
 * **CV** : tout le CV maître est conservé (expériences, projets, compétences) sur **1 page A4**. Seule l'**accroche**
   (section « RÉSUMÉ PROFESSIONNEL ») est adaptée. La taille de police est ajustée automatiquement pour remplir la page
   sans déborder ; `pypdf` vérifie que le PDF fait bien 1 page.
@@ -180,13 +209,6 @@ Remove-Item .\job-application-agent_jordan -Recurse -Force
 Pense aussi à **révoquer l'ancienne clé Groq** (elle était écrite dans l'ancien README) sur console.groq.com, et à changer le
 mot de passe du compte Workday qui était écrit dans l'ancien `auto_candidatures.py`.
 
-## Sécurité
-
-* Aucun secret dans le code : tout passe par `.env` (ignoré par Git). **Ne colle jamais une clé dans un README ou un script.**
-* `profile.yaml`, `resumes\`, `outputs\`, `data\` et `.playwright_session\` (cookies de connexion) sont ignorés par Git.
-* Le mot de passe LinkedIn / ATS n'est jamais affiché ni écrit dans un fichier.
-* Automatiser LinkedIn va à l'encontre de ses conditions d'utilisation et peut limiter ton compte : garde un volume
-  raisonnable, et préfère les candidatures sur le site de l'entreprise quand le lien externe est disponible.
 
 ## À savoir
 

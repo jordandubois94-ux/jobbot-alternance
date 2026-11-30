@@ -229,3 +229,106 @@ def test_config_depuis_dict():
 ])
 def test_cles_canoniques(url, key):
     assert canonical_key(url) == key
+
+
+# --- Piste STAGE (28/04/2027 -> 18/06/2027) -----------------------------------
+from jobbot.filtering.rules import find_duration_months  # noqa: E402
+
+STAGE = FilterConfig(kind="stage")
+
+
+def stage_offer(**kw) -> JobOffer:
+    base = dict(title="Stage Développeur Web Full-Stack", contract="Stage", kind="stage",
+                description="Rejoignez notre équipe produit pour un stage de 2 mois.")
+    base.update(kw)
+    return offer(**base)
+
+
+def test_stage_valide_est_accepte():
+    v = evaluate(stage_offer(), STAGE)
+    assert v.accepted, v.reasons
+    assert v.duration == "2 mois"
+    assert not any("rythme" in f for f in v.flags)        # le rythme ne concerne pas un stage
+
+
+@pytest.mark.parametrize("title,contract,expected", [
+    ("Développeur web - Alternance", "Alternance", "alternance (pas un stage)"),
+    ("Développeur web H/F", "CDI", "CDI"),
+    ("Développeur web", "", "contrat non identifié comme stage"),
+])
+def test_stage_contrats_refuses(title, contract, expected):
+    v = evaluate(stage_offer(title=title, contract=contract, description="Mission de développement."), STAGE)
+    assert not v.accepted and v.reason == expected
+
+
+def test_stage_ou_alternance_accepte_avec_avertissement():
+    v = evaluate(stage_offer(title="Stage ou alternance - Développeur web"), STAGE)
+    assert v.accepted and any("stage ou alternance" in f for f in v.flags)
+
+
+def test_stage_contrat_anglais_intern():
+    v = evaluate(stage_offer(title="Web Developer Intern", contract="Internship"), STAGE)
+    assert v.accepted, v.reasons
+
+
+def test_stage_de_fin_detudes_refuse():
+    v = evaluate(stage_offer(description="Stage de fin d'études de 2 mois en développement web."), STAGE)
+    assert not v.accepted and "fin d'études" in v.reason
+
+
+@pytest.mark.parametrize("description,expected", [
+    ("Stage de 6 mois à pourvoir.", 6),
+    ("Durée : 2 à 3 mois", 2),
+    ("Durée du stage : 8 semaines", 8 / 4.345),
+    ("Stage (4-6 mois)", 4),
+    ("Vous avez 6 mois d'expérience en PHP.", None),
+    ("Période d'essai de 2 mois.", None),
+])
+def test_duree_de_stage(description, expected):
+    found = find_duration_months("", norm(description))
+    assert (found is None) if expected is None else found == pytest.approx(expected, abs=0.01)
+
+
+def test_stage_trop_long_refuse():
+    v = evaluate(stage_offer(description="Stage de 6 mois en développement web."), STAGE)
+    assert not v.accepted and "trop long" in v.reason
+
+
+def test_stage_plus_long_que_la_periode_signale():
+    v = evaluate(stage_offer(description="Stage de 3 mois en développement web."), STAGE)
+    assert v.accepted and any("plus longue" in f for f in v.flags)
+
+
+def test_stage_duree_absente_signalee():
+    v = evaluate(stage_offer(description="Rejoignez notre équipe produit."), STAGE)
+    assert v.accepted and any("durée" in f for f in v.flags)
+
+
+@pytest.mark.parametrize("description,accepted,reason", [
+    ("Stage de 2 mois, début avril 2027.", True, ""),
+    ("Stage de 2 mois à partir du 28/04/2027.", True, ""),
+    ("Stage de 2 mois, début mai 2027.", True, ""),
+    ("Stage de 2 mois, début janvier 2027.", False, "début trop tôt"),
+    ("Stage de 2 mois, début septembre 2027.", False, "début trop tard"),
+    ("Stage de 2 mois, démarrage immédiat.", False, "démarrage immédiat"),
+])
+def test_stage_dates(description, accepted, reason):
+    v = evaluate(stage_offer(description=description), STAGE)
+    assert v.accepted is accepted, v.reasons
+    assert reason in v.reason
+
+
+def test_stage_ignore_le_rythme_dalternance():
+    v = evaluate(stage_offer(description="Stage de 2 mois. Rythme 3 jours / 2 jours en entreprise."), STAGE)
+    assert v.accepted
+
+
+def test_config_stage_depuis_yaml():
+    cfg = FilterConfig.from_dict({"available_from": "2027-04-28", "available_until": "2027-06-18",
+                                  "max_duration_months": 2}, kind="stage")
+    assert cfg.kind == "stage" and cfg.available_until == date(2027, 6, 18) and cfg.max_duration_months == 2
+
+
+@pytest.mark.parametrize("location", ["Le Plessis-Robinson", "Sceaux", "Argenteuil", "Courtaboeuf", "Fontenay-sous-Bois"])
+def test_villes_idf_sans_departement(location):
+    assert evaluate(offer(location=location)).accepted

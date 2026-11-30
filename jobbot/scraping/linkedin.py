@@ -88,6 +88,8 @@ class LinkedInScraper(Scraper):
         super().__init__(config, headless=headless)
         self.pages = int(config.get("pages", 2))
         self.max_age_days = int(config.get("max_age_days", 14))
+        # Filtre « type d'emploi » de LinkedIn (f_JT) : I = stage, F = temps plein, C = contrat…
+        self.job_type = str(config.get("job_type", "") or "")
 
     def _session(self) -> requests.Session:
         session = requests.Session()
@@ -104,6 +106,8 @@ class LinkedInScraper(Scraper):
                 for page_index in range(self.pages):
                     params = {"keywords": query, "location": location,
                               "f_TPR": f"r{self.max_age_days * 86400}", "start": page_index * 25}
+                    if self.job_type:
+                        params["f_JT"] = self.job_type
                     try:
                         response = session.get(SEARCH_API, params=params, timeout=20)
                     except requests.RequestException as exc:

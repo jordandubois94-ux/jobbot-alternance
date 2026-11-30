@@ -185,6 +185,7 @@ def apply_to_offer(
     input_fn: Callable[[str], str] = input,
 ) -> ApplyResult:
     offer = bundle.offer
+    profile = profile.for_kind(offer.kind)     # stage : dates et type de contrat du stage
     url = offer.apply_url or offer.url
     page = context.new_page()
     try:

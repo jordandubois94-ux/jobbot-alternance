@@ -22,14 +22,14 @@ from . import guard
 
 log = logging.getLogger("jobbot.letter")
 
-_SYSTEM = """Tu écris la lettre de motivation d'un étudiant en informatique qui cherche une alternance.
+_SYSTEM = """Tu écris la lettre de motivation d'un étudiant en informatique qui cherche un contrat de type : {contract}.
 Style : français simple, naturel et direct, phrases courtes, ton sincère, vouvoiement de l'entreprise.
 Interdit : formules pompeuses (« je me permets », « fort de », « dynamique et motivé »), jargon, listes, emojis.
 
 Structure : EXACTEMENT 3 paragraphes courts, séparés par une ligne vide, sans titre, sans « Madame, Monsieur »,
 sans formule de politesse finale, sans signature.
-1. Qui je suis et ce que je cherche (alternance développeur web / full-stack, 3e année Bac+3, à partir de septembre 2027,
-   Île-de-France, rythme 2 semaines en entreprise / 1 semaine en cours) et pourquoi ce poste, avec des mots simples.
+1. Qui je suis et ce que je cherche ({goal}) et pourquoi ce poste, avec des mots simples.
+   Ne parle QUE de ce type de contrat ({contract}).
 2. Ce que j'ai déjà fait : le stage chez Ptitangescrap et 1 ou 2 projets du CV, avec leurs vraies technologies.
 3. Ma motivation, ma disponibilité, et l'envie d'échanger avec l'entreprise.
 
@@ -89,9 +89,18 @@ def fallback_paragraphs(template_path: Path, offer: JobOffer) -> list[str]:
     return split_paragraphs(filled)
 
 
+def template_for(template_path: Path, kind: str) -> Path:
+    """Modèle de secours propre à la piste : lettre_modele.txt -> lettre_modele_stage.txt pour un stage."""
+    if kind == "alternance":
+        return template_path
+    specific = template_path.with_name(f"{template_path.stem}_{kind}{template_path.suffix}")
+    return specific if specific.exists() else template_path
+
+
 def write_letter(llm: LLMClient | None, offer: JobOffer, master_md: str, profile: Profile,
                  template_path: Path, retries: int = 2) -> tuple[list[str], list[str]]:
     """Retourne (3 paragraphes, flags). Ne lève pas d'erreur LLM : retombe sur le modèle."""
+    template_path = template_for(template_path, offer.kind)
     example = "\n\n".join(fallback_paragraphs(template_path, offer))
     if llm is None:
         return fallback_paragraphs(template_path, offer), ["lettre : modèle de secours (IA non utilisée)"]
@@ -101,7 +110,8 @@ def write_letter(llm: LLMClient | None, offer: JobOffer, master_md: str, profile
     allowed = guard.allowed_tech(master_md, profile.facts_text())
     reference = master_md + "\n" + profile.facts_text()
     excerpt = guard.redact_unknown_tech(truncate(offer.description, 1200), allowed)
-    system = _SYSTEM.format(allowed=", ".join(guard.display_names(allowed)) or "aucune")
+    system = _SYSTEM.format(allowed=", ".join(guard.display_names(allowed)) or "aucune",
+                            contract=profile.contract_label, goal=profile.search_goal)
 
     feedback = ""
     for attempt in range(retries + 1):
@@ -153,8 +163,12 @@ def render_letter_html(offer: JobOffer, profile: Profile, paragraphs: list[str],
     e = html.escape
     address = " ".join(x for x in (profile.postal_code, profile.city) if x)
     contact = " | ".join(x for x in (profile.phone, profile.email) if x)
-    title = clean_job_title(offer.title) or "alternance"
-    subject = f"candidature - {title}" if "alternan" in norm(title) else f"candidature en alternance - {title}"
+    if offer.kind == "stage":
+        title = clean_job_title(offer.title) or "stage"
+        subject = f"candidature - {title}" if "stage" in norm(title) else f"candidature pour un stage - {title}"
+    else:
+        title = clean_job_title(offer.title) or "alternance"
+        subject = f"candidature - {title}" if "alternan" in norm(title) else f"candidature en alternance - {title}"
     body = "".join(f"<p>{e(p)}</p>" for p in paragraphs)
     recipient = f"Service recrutement<br>{e(offer.company)}" if offer.company else "Service recrutement"
     return (

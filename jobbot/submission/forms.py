@@ -215,20 +215,26 @@ def deterministic_answer(f: FormField, p: Profile) -> str | None:
     if re.search(r"etablissement|universite|\becole\b|school", blob) and not re.search(r"precedent|ancien", blob):
         return p.school or None
     if re.search(r"date de debut|start date|disponib|available from|date de prise", blob):
-        if kind == "date":
-            return p.start_iso
-        try:
-            d = date.fromisoformat(p.start_iso)
-            return d.strftime("%d/%m/%Y")
-        except ValueError:
-            return None
+        return _date_value(p.start_iso, kind)
+    if p.end_iso and re.search(r"date de fin|end date|jusqu'au|available until|fin de (?:stage|disponibilite)", blob):
+        return _date_value(p.end_iso, kind)
     return None
+
+
+def _date_value(iso: str, field_type: str) -> str | None:
+    """ISO pour un <input type=date>, sinon JJ/MM/AAAA."""
+    if field_type == "date":
+        return iso
+    try:
+        return date.fromisoformat(iso).strftime("%d/%m/%Y")
+    except ValueError:
+        return None
 
 
 # --------------------------------------------------------------------------
 # Niveau 2 : LLM pour les champs restants
 # --------------------------------------------------------------------------
-_LLM_PROMPT = """Tu remplis un formulaire de candidature en alternance pour l'étudiant ci-dessous.
+_LLM_PROMPT = """Tu remplis un formulaire de candidature ({contract}) pour l'étudiant ci-dessous, qui recherche {goal}.
 
 PROFIL (seule source autorisée) :
 {profile}
@@ -246,7 +252,7 @@ Règles :
 - N'invente RIEN. Si l'information n'est pas dans le profil, réponds "SKIP".
 - Champ à choix (options fournies) : renvoie le texte EXACT d'une option.
 - Case à cocher / bouton radio : "CHECK" seulement si l'élément doit être sélectionné (ex. autorisation de travailler en France = oui,
-  rythme 2 semaines / 1 semaine, niveau Bac+3). Jamais pour une newsletter, une offre commerciale ou une alerte.
+  type de contrat, rythme et dates du profil, niveau Bac+3). Jamais pour une newsletter, une offre commerciale ou une alerte.
 - Zone de texte libre de motivation : 3 à 5 phrases simples tirées de la lettre. Aucune technologie hors profil.
 - Salaire, prétentions, pièces d'identité, numéro de sécurité sociale : "SKIP"."""
 
@@ -266,7 +272,7 @@ def llm_answers(llm: LLMClient, fields: list[FormField], profile: Profile, lette
     for start in range(0, len(fields), 15):   # par lots : reste sous le budget de tokens
         chunk = fields[start:start + 15]
         prompt = _LLM_PROMPT.format(
-            profile=profile.form_text(), letter=truncate(letter, 1400), title=title, company=company,
+            contract=profile.contract_label, goal=profile.search_goal, profile=profile.form_text(), letter=truncate(letter, 1400), title=title, company=company,
             fields=json.dumps([_compact(f) for f in chunk], ensure_ascii=False),
         )
         try:
@@ -385,7 +391,7 @@ def fill_listboxes(page: Page, llm: LLMClient | None, profile: Profile) -> int:
                 page.keyboard.press("Escape")
                 continue
             prompt = (f"Choisis l'option exacte pour {profile.full_name} (étudiant {profile.school}, vit à {profile.city}, "
-                      f"recherche une alternance {profile.level} à partir de {profile.start_iso}, "
+                      f"niveau {profile.level}, recherche {profile.search_goal}, "
                       f"autorisation de travail : {profile.work_authorization or 'France'}).\n"
                       f"Champ : {label!r}\nOptions : {options}\n"
                       "Réponds UNIQUEMENT avec le texte exact d'une option, ou SKIP si tu ne sais pas.")

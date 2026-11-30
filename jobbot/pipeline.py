@@ -20,12 +20,14 @@ from .llm import LLMClient, LLMError
 from .models import JobOffer
 from .profile import Profile
 from .scraping import build_scrapers, scraper_for_url
-from .settings import Settings, load_resume_master, load_search_config
+from .documents.cv_source import load_cv_master
+from .settings import Settings, load_search_config
 from .storage import OfferStore, StoredOffer
 from .submission import review
 from .submission.applier import Outcome, apply_to_offer
 from .submission.browser import persistent_context
 from .textutils import canonical_key
+from .tracks import Track, load_tracks
 
 log = logging.getLogger("jobbot.pipeline")
 Say = Callable[[str], None]
@@ -45,16 +47,17 @@ def make_llm(settings: Settings, *, required: bool = False) -> LLMClient | None:
 
 
 def decide(offer: JobOffer, cfg: FilterConfig, store: OfferStore, llm: LLMClient | None) -> tuple[str, str]:
-    """Verdict complet d'une offre -> (statut, raison). Met aussi à jour offer.flags / rhythm / start_date."""
+    """Verdict complet d'une offre -> (statut, raison). Met aussi à jour offer.kind / flags / rhythm / dates."""
+    offer.kind = cfg.kind
     verdict = evaluate(offer, cfg)
-    offer.rhythm, offer.start_date = verdict.rhythm, verdict.start_date
+    offer.rhythm, offer.start_date, offer.duration = verdict.rhythm, verdict.start_date, verdict.duration
     if not verdict.accepted:
         return "rejected", verdict.reason
     offer.flags = list(dict.fromkeys(offer.flags + verdict.flags))
     if store.is_duplicate(offer):
         return "rejected", "doublon (même offre déjà vue sur une autre source)"
     if llm is not None:
-        ai = review_offer(llm, offer)
+        ai = review_offer(llm, offer, cfg)
         if ai.veto:
             return "rejected", ai.reason
         if not ai.checked:
@@ -71,6 +74,11 @@ class SearchReport:
     kept: list[JobOffer] = field(default_factory=list)
     reasons: Counter = field(default_factory=Counter)
     errors: list[str] = field(default_factory=list)
+    scanned_by_kind: Counter = field(default_factory=Counter)
+
+    @property
+    def kept_by_kind(self) -> Counter:
+        return Counter(o.kind for o in self.kept)
 
     @property
     def rejected(self) -> int:
@@ -83,25 +91,37 @@ def _reason_bucket(reason: str) -> str:
 
 def run_search(settings: Settings, store: OfferStore, *, sources: list[str] | None = None,
                max_per_source: int | None = None, use_ai: bool = True, dry_run: bool = False,
-               recheck: bool = False, say: Say = print) -> SearchReport:
+               recheck: bool = False, tracks: list[str] | None = None, say: Say = print) -> SearchReport:
+    """Étape 1 pour chaque piste active (alternance, stage) : scraping -> filtres -> mémoire."""
     config = load_search_config(settings)
-    cfg = FilterConfig.from_dict(config.get("filters"))
     names = sources or config.get("sources") or ["wttj", "hellowork", "linkedin"]
-    limit = max_per_source or int(config.get("max_results_per_source", 40))
     llm = make_llm(settings) if (use_ai and not dry_run) else None
     if use_ai and not dry_run and llm is None:
         say("! LLM_API_KEY absente : contre-vérification IA désactivée (règles seules).")
 
     report = SearchReport()
-    known = (lambda url: False) if recheck else (lambda url: store.is_known(canonical_key(url)))
-    for scraper in build_scrapers(names, config, headless=settings.scrape_headless):
-        say(f"\n--- {scraper.name} ---")
+    for track in load_tracks(config, tracks):
+        say(f"\n=============== Piste : {track.label} ===============")
+        _search_track(settings, store, track, names, max_per_source or track.max_results,
+                      llm=llm, dry_run=dry_run, recheck=recheck, report=report, say=say)
+    return report
+
+
+def _search_track(settings: Settings, store: OfferStore, track: Track, names: list[str], limit: int, *,
+                  llm: LLMClient | None, dry_run: bool, recheck: bool, report: SearchReport, say: Say) -> None:
+    if recheck:
+        known: Callable[[str], bool] = lambda url: False
+    else:
+        known = lambda url: store.is_known(canonical_key(url), track.kind)
+    for scraper in build_scrapers(names, track.scraper_config(), headless=settings.scrape_headless):
+        say(f"\n--- {scraper.name} ({track.label.lower()}) ---")
         found = 0
         try:
-            for offer in scraper.search(config.get("queries", []), config.get("locations", []), limit, known):
+            for offer in scraper.search(track.queries, track.locations, limit, known):
                 found += 1
                 report.scanned += 1
-                status, reason = decide(offer, cfg, store, llm)
+                report.scanned_by_kind[track.kind] += 1
+                status, reason = decide(offer, track.filters, store, llm)
                 if status == "rejected":
                     report.reasons[_reason_bucket(reason)] += 1
                     say(f"  x {offer.title[:55]:<55} | {offer.company[:22]:<22} -> {reason}")
@@ -112,19 +132,22 @@ def run_search(settings: Settings, store: OfferStore, *, sources: list[str] | No
                     store.save(offer, status, reason)
         except Exception as exc:
             log.exception("Source %s en erreur", scraper.name)
-            report.errors.append(f"{scraper.name} : {exc}")
+            report.errors.append(f"{scraper.name} ({track.kind}) : {exc}")
             say(f"  ! {scraper.name} a rencontré une erreur : {exc}")
         if found == 0:
             say("  (aucune nouvelle offre : tout est déjà connu, ou le site n'a rien renvoyé / était injoignable ;"
                 "\n   relance avec « python -m jobbot -v search » pour voir les détails)")
-    return report
 
 
 def add_offer_from_url(settings: Settings, store: OfferStore, url: str, *, force: bool = False,
-                       use_ai: bool = True, say: Say = print) -> JobOffer | None:
-    """Ajoute à la main une offre (par son URL) et lui applique les mêmes filtres."""
+                       use_ai: bool = True, kind: str | None = None, say: Say = print) -> JobOffer | None:
+    """Ajoute à la main une offre (par son URL) et lui applique les mêmes filtres.
+
+    Sans `kind`, l'offre est essayée sur chaque piste active (alternance puis stage) :
+    la première qui l'accepte l'emporte.
+    """
     config = load_search_config(settings)
-    cfg = FilterConfig.from_dict(config.get("filters"))
+    tracks = load_tracks(config, [kind] if kind else None)
     scraper = scraper_for_url(url, config, headless=settings.scrape_headless)
     offer = scraper.fetch_one(url)
     if offer is None or not offer.title:
@@ -132,7 +155,15 @@ def add_offer_from_url(settings: Settings, store: OfferStore, url: str, *, force
         return None
     say(f"Offre lue : {offer.title} | {offer.company} | {offer.location}")
     llm = make_llm(settings) if use_ai else None
-    status, reason = decide(offer, cfg, store, llm)
+    status, reason, rejections = "rejected", "", []
+    for track in tracks:
+        status, reason = decide(offer, track.filters, store, llm)
+        if status == "kept":
+            break
+        rejections.append(f"{track.label.lower()} : {reason}")
+    if status == "rejected":
+        offer.kind = tracks[0].kind if tracks else offer.kind
+        reason = " | ".join(rejections)
     if status == "rejected" and not force:
         say(f"Offre REJETÉE : {reason}\n(utilise --force pour l'ajouter quand même)")
         store.save(offer, "rejected", reason)
@@ -141,7 +172,7 @@ def add_offer_from_url(settings: Settings, store: OfferStore, url: str, *, force
         offer.flags.append(f"ajoutée avec --force malgré : {reason}")
         reason = "ajout manuel forcé"
     store.save(offer, "kept", reason)
-    say("Offre ajoutée (statut : retenue). Lance `python -m jobbot generate` pour créer le CV et la lettre.")
+    say(f"Offre ajoutée comme {offer.kind} (statut : retenue). Lance `python -m jobbot generate` pour créer le CV et la lettre.")
     return offer
 
 
@@ -156,7 +187,8 @@ def run_generate(settings: Settings, store: OfferStore, profile: Profile, *, lim
     if not pending:
         say("Aucune offre retenue en attente de génération.")
         return []
-    master_md = load_resume_master(settings)
+    # CV maître construit depuis profile.yaml (titre et accroche propres à chaque piste)
+    masters = {kind: load_cv_master(settings, profile, kind) for kind in ("alternance", "stage")}
     llm = make_llm(settings) if use_ai else None
     if use_ai and llm is None:
         say("! LLM_API_KEY absente : accroche du CV maître conservée et lettre = modèle config/lettre_modele.txt.")
@@ -168,7 +200,7 @@ def run_generate(settings: Settings, store: OfferStore, profile: Profile, *, lim
             say(f"\nGénération : {offer.title} | {offer.company}")
             try:
                 bundle = generate_bundle(offer, llm=llm, settings=settings, profile=profile,
-                                         master_md=master_md, renderer=renderer)
+                                         master_md=masters[offer.kind], renderer=renderer)
             except (DocumentError, OSError, ValueError) as exc:
                 say(f"  ! échec : {exc}")
                 store.update(offer.key, status="failed", reason=f"génération : {exc}")
@@ -202,7 +234,7 @@ def run_apply(settings: Settings, store: OfferStore, profile: Profile, *, folder
         say("Aucun dossier prêt à envoyer. Lance d'abord `python -m jobbot generate`.")
         return
 
-    master_md = load_resume_master(settings)
+    masters = {kind: load_cv_master(settings, profile, kind) for kind in ("alternance", "stage")}
     llm = make_llm(settings) if use_ai else None
     if llm is None:
         say("! LLM_API_KEY absente : remplissage des formulaires par règles seulement (sans IA).")
@@ -219,7 +251,7 @@ def run_apply(settings: Settings, store: OfferStore, profile: Profile, *, folder
                 say("Offre passée.")
                 continue
             result = apply_to_offer(context, bundle, llm=llm, profile=profile, settings=settings,
-                                    master_md=master_md, submit=submit)
+                                    master_md=masters[offer.kind], submit=submit)
             say(f"\nRésultat : {result.outcome.value} — {result.note}")
             status = {Outcome.SENT: "applied", Outcome.SKIPPED: "skipped", Outcome.FAILED: "failed",
                       Outcome.FILLED: "generated"}[result.outcome]

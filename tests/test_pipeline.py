@@ -107,11 +107,14 @@ def test_generation_des_documents_pour_les_offres_retenues(env, profile, master_
 
 
 def test_cv_maitre_manquant_donne_un_message_clair(env, profile):
+    """Sans sections de CV dans profile.yaml ET sans resume_master.md : message clair."""
     settings, store = env
     pipeline.run_search(settings, store, use_ai=False, say=lambda _: None)
+    from jobbot.profile import Profile
     from jobbot.settings import ConfigError
+    bare = Profile({"personal": profile.raw["personal"]})
     with pytest.raises(ConfigError, match="CV maître introuvable"):
-        pipeline.run_generate(settings, store, profile, use_ai=False, say=lambda _: None)
+        pipeline.run_generate(settings, store, bare, use_ai=False, say=lambda _: None)
 
 
 def test_resolve_folder_par_prefixe(env):

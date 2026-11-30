@@ -1,10 +1,16 @@
 """Filtrage strict et déterministe des offres (aucun appel LLM, aucun token consommé).
 
+Deux pistes de recherche (`FilterConfig.kind`) :
+    alternance  contrat d'alternance, rythme 2 sem. / 1 sem., début à partir de juin 2027
+    stage       stage pendant ta période de disponibilité (28/04/2027 -> 18/06/2027), durée compatible
+
 Principe : on ne rejette que sur un signal EXPLICITE dans l'annonce. Une information
 absente (rythme, date de début…) ne rejette pas l'offre : elle est signalée dans
 `flags` pour que tu la vérifies à l'étape de validation.
 
-Ordre des contrôles : contrat -> école/CFA -> poste -> lieu -> niveau -> rythme -> début.
+Ordre des contrôles :
+    alternance : contrat -> école/CFA -> poste -> lieu -> niveau -> rythme -> début
+    stage      : contrat -> école/CFA -> poste -> lieu -> niveau -> fin d'études -> durée -> début
 Le premier contrôle qui échoue donne la raison du rejet.
 """
 
@@ -12,7 +18,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from ..models import JobOffer
@@ -46,8 +52,13 @@ def parse_rhythm_spec(spec: str) -> Rhythm:
     return Rhythm(int(match.group(1)), int(match.group(3)), "w" if match.group(2) == "s" else "d")
 
 
+KINDS = ("alternance", "stage")
+
+
 @dataclass
 class FilterConfig:
+    kind: str = "alternance"          # "alternance" ou "stage"
+    # --- alternance ---
     earliest_start: date = date(2027, 6, 1)
     accepted_rhythms: tuple[Rhythm, ...] = (Rhythm(2, 1, "w"),)
     require_idf: bool = True
@@ -55,14 +66,33 @@ class FilterConfig:
     extra_title_exclude: tuple[str, ...] = ()
     extra_school_keywords: tuple[str, ...] = ()
     extra_places: tuple[str, ...] = ()
+    # --- stage ---
+    available_from: date = date(2027, 4, 28)    # premier jour où tu peux commencer
+    available_until: date = date(2027, 6, 18)   # dernier jour possible
+    max_duration_months: float = 3.0            # durée annoncée au-delà : offre refusée
+
+    @property
+    def window_months(self) -> float:
+        """Longueur de ta période de stage, en mois (28/04 -> 18/06 ≈ 1,7 mois)."""
+        return ((self.available_until - self.available_from).days + 1) / 30.44
+
+    @property
+    def latest_stage_start(self) -> date:
+        """Commencer après cette date laisse moins de 4 semaines de stage : trop tard."""
+        return self.available_until - timedelta(days=28)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any] | None) -> "FilterConfig":
+    def from_dict(cls, data: dict[str, Any] | None, kind: str = "alternance") -> "FilterConfig":
+        if kind not in KINDS:
+            raise ValueError(f"Piste inconnue : {kind!r} (attendu : {', '.join(KINDS)})")
         data = data or {}
-        kwargs: dict[str, Any] = {}
-        if data.get("earliest_start"):
-            raw = data["earliest_start"]
-            kwargs["earliest_start"] = raw if isinstance(raw, date) else date.fromisoformat(str(raw))
+        kwargs: dict[str, Any] = {"kind": kind}
+        for key in ("earliest_start", "available_from", "available_until"):
+            if data.get(key):
+                raw = data[key]
+                kwargs[key] = raw if isinstance(raw, date) else date.fromisoformat(str(raw))
+        if data.get("max_duration_months"):
+            kwargs["max_duration_months"] = float(data["max_duration_months"])
         if data.get("accepted_rhythms"):
             kwargs["accepted_rhythms"] = tuple(parse_rhythm_spec(s) for s in data["accepted_rhythms"])
         for key in ("require_idf", "strict_web"):
@@ -81,6 +111,7 @@ class Verdict:
     flags: list[str] = field(default_factory=list)     # points d'attention (offre acceptée)
     rhythm: str = ""
     start_date: str = ""
+    duration: str = ""         # stage : durée annoncée (« 2 mois », « 8 semaines »)
 
     @property
     def reason(self) -> str:
@@ -100,7 +131,7 @@ _ALT_NOISE = re.compile(
     r"apprentissage\s+(?:automatique|profond|statistique|supervise|non supervise|par renforcement)"
 )
 _STAGE_TITLE = re.compile(r"\b(?:stage|stagiaire|internship|intern)\b")
-_STAGE_CONTRACT = re.compile(r"\b(?:stage|stagiaire)\b")     # libellé français de la source
+_STAGE_CONTRACT = re.compile(r"\b(?:stage|stagiaire|intern|internship)\b")   # libellé de contrat de la source
 _STAGE_TEXT = re.compile(r"\bstage de \d")                   # « stage de 6 mois »
 _CDI = re.compile(r"\bcdi\b|duree indeterminee|\bpermanent\b")
 _CDD = re.compile(
@@ -128,6 +159,28 @@ def check_contract(offer: JobOffer) -> tuple[str | None, list[str]]:
     if _alt(norm(offer.description)):
         return None, ["alternance repérée seulement dans la description"]
     return "contrat non identifié comme alternance", []
+
+
+_STAGE_DESC = re.compile(r"\b(?:stage|stagiaire|internship)\b")
+
+
+def check_contract_stage(offer: JobOffer) -> tuple[str | None, list[str]]:
+    """Piste stage : on ne garde que les stages (« stage ou alternance » accepté avec un avertissement)."""
+    title, contract = norm(offer.title), norm(offer.contract)
+    head = f"{title} {contract}"
+    if _STAGE_TITLE.search(title) or _STAGE_CONTRACT.search(contract):
+        if _alt(head):
+            return None, ["offre « stage ou alternance » : vérifie qu'un stage court est possible"]
+        return None, []
+    if _alt(head):
+        return "alternance (pas un stage)", []
+    if _CDI.search(head):
+        return "CDI", []
+    if _CDD.search(head):
+        return "CDD / intérim / freelance", []
+    if _STAGE_DESC.search(norm(offer.description)[:1500]):
+        return None, ["stage repéré seulement dans la description"]
+    return "contrat non identifié comme stage", []
 
 
 # --------------------------------------------------------------------------
@@ -232,6 +285,25 @@ _IDF_CITIES = (
     "alfortville", "saint-maur-des-fosses", "rungis", "orly", "arcueil", "cachan", "l'hay-les-roses",
     "choisy-le-roi", "thiais", "champigny-sur-marne", "nogent-sur-marne", "saint-mande", "bobigny",
     "rosny-sous-bois", "le bourget", "les lilas", "issy", "boulogne",
+    # Pôles d'emploi souvent indiqués seuls (sans département) par LinkedIn / HelloWork
+    "le plessis-robinson", "sceaux", "bourg-la-reine", "chatenay-malabry", "garches", "vaucresson",
+    "chaville", "ville-d'avray", "bois-colombes", "la garenne-colombes", "nanterre la defense",
+    "levallois", "clichy-la-garenne", "saint-ouen-sur-seine", "noisy-le-sec", "romainville", "drancy",
+    "aulnay-sous-bois", "sevran", "villepinte", "tremblay-en-france", "le blanc-mesnil", "epinay-sur-seine",
+    "stains", "pierrefitte-sur-seine", "la courneuve", "fontenay-sous-bois", "le perreux-sur-marne",
+    "joinville-le-pont", "bry-sur-marne", "villiers-sur-marne", "chennevieres-sur-marne", "bonneuil-sur-marne",
+    "sucy-en-brie", "boissy-saint-leger", "villeneuve-saint-georges", "fresnes", "chevilly-larue",
+    "le plessis-trevise", "chessy", "serris", "torcy", "lognes", "bussy-saint-georges", "noisiel",
+    "chelles", "lagny-sur-marne", "fontainebleau", "provins", "savigny-le-temple", "senart",
+    "les mureaux", "mantes-la-jolie", "plaisir", "trappes", "elancourt", "rambouillet", "le chesnay",
+    "le chesnay-rocquencourt", "buc", "jouy-en-josas", "chatou", "le vesinet", "croissy-sur-seine",
+    "sartrouville", "houilles", "maisons-laffitte", "le pecq", "carrieres-sur-seine", "bougival",
+    "argenteuil", "bezons", "sannois", "ermont", "eaubonne", "franconville", "sarcelles", "gonesse",
+    "garges-les-gonesse", "osny", "eragny", "jouy-le-moutier", "saint-ouen-l'aumone",
+    "massy-palaiseau", "igny", "verrieres-le-buisson", "wissous", "chilly-mazarin", "longjumeau",
+    "juvisy-sur-orge", "athis-mons", "savigny-sur-orge", "sainte-genevieve-des-bois", "bretigny-sur-orge",
+    "lisses", "courtaboeuf", "villebon-sur-yvette", "saint-aubin", "bures-sur-yvette", "marcoussis",
+    "nozay", "la defense", "paris-saclay", "plateau de saclay",
 )
 _IDF_DEPT = re.compile(r"\b(?:75|77|78|91|92|93|94|95)\d{3}\b|\((?:75|77|78|91|92|93|94|95)\)")
 _IDF_WORDS = re.compile(
@@ -406,13 +478,93 @@ def check_start(offer: JobOffer, cfg: FilterConfig) -> tuple[str, str | None]:
 
 
 # --------------------------------------------------------------------------
+# 8. Stage : fin d'études, durée, début dans ta période de disponibilité
+# --------------------------------------------------------------------------
+_END_OF_STUDIES = re.compile(r"\bfin d'etudes\b|\bend[- ]of[- ]stud(?:y|ies)\b|\bpfe\b|\bstage de fin de cursus\b")
+
+
+def check_end_of_studies(offer: JobOffer) -> str | None:
+    """Un stage de fin d'études vise les Bac+5 : hors cible pour une 2e/3e année."""
+    if _END_OF_STUDIES.search(norm(f"{offer.title} {offer.description[:3000]}")):
+        return "stage de fin d'études (Bac+5)"
+    return None
+
+
+_DURATION = re.compile(
+    r"\b(?P<a>\d{1,2})(?:\s*(?:a|-|/|ou)\s*(?P<b>\d{1,2}))?\s*(?P<u>mois|months?|semaines?|weeks?)\b"
+)
+_DURATION_CTX = re.compile(r"stage|duree|internship|duration|periode|mission|contrat")
+_DURATION_NOISE_BEFORE = re.compile(r"essai|experience|anciennete|preavis|il y a|depuis")
+_DURATION_NOISE_AFTER = re.compile(r"^\s*(?:minimum\s+)?(?:d'|de |of )?(?:experience|anciennete)")
+
+
+def _duration_in(text: str) -> float | None:
+    for m in _DURATION.finditer(text):
+        before = text[max(0, m.start() - 40): m.start()]
+        if not _DURATION_CTX.search(before) or _DURATION_NOISE_BEFORE.search(before):
+            continue
+        if _DURATION_NOISE_AFTER.search(text[m.end(): m.end() + 30]):
+            continue
+        value = float(m.group("a"))                        # « 2 à 3 mois » : on retient le minimum
+        return value if m.group("u").startswith(("mois", "month")) else value / 4.345
+    return None
+
+
+def find_duration_months(title: str, description: str) -> float | None:
+    """Durée de stage annoncée (en mois), d'abord dans le titre puis dans la description."""
+    found = _duration_in(title)
+    return found if found is not None else _duration_in(description)
+
+
+def _format_months(months: float) -> str:
+    if abs(months - round(months)) < 0.01:
+        return f"{round(months)} mois"
+    return f"{round(months * 4.345)} semaines"
+
+
+def check_duration(offer: JobOffer, cfg: FilterConfig) -> tuple[str, str | None, list[str]]:
+    """Retourne (durée_lisible, raison_de_rejet | None, flags)."""
+    months = find_duration_months(norm(offer.title), norm(offer.description))
+    if months is None:
+        return "", None, ["durée du stage non précisée : à vérifier"]
+    label = _format_months(months)
+    if months > cfg.max_duration_months + 0.01:
+        return label, f"stage trop long ({label})", []
+    if months > cfg.window_months + 0.05:
+        period = f"{cfg.available_from.strftime('%d/%m')} -> {cfg.available_until.strftime('%d/%m/%Y')}"
+        return label, None, [f"durée annoncée ({label}) plus longue que ta période ({period}) : à négocier"]
+    return label, None, []
+
+
+def check_stage_start(offer: JobOffer, cfg: FilterConfig) -> tuple[str, str | None]:
+    """Le stage doit pouvoir commencer pendant ta période (au plus tard 4 semaines avant la fin)."""
+    title, desc = norm(offer.title), norm(offer.description)
+    dates = find_start_dates(title, desc)
+    earliest = cfg.available_from.replace(day=1)     # « avril 2027 » = 01/04/2027 : compatible
+    if dates:
+        inside = [d for d in dates if earliest <= d <= cfg.latest_stage_start]
+        if inside:
+            return inside[0].isoformat(), None
+        if all(d < earliest for d in dates):
+            first = min(dates)
+            return first.isoformat(), f"début trop tôt ({first.strftime('%m/%Y')})"
+        last = max(dates)
+        return last.isoformat(), f"début trop tard ({last.strftime('%m/%Y')})"
+    for m in _ASAP.finditer(desc):
+        if _START_KW.search(desc[max(0, m.start() - 40): m.start()]):
+            return "", "démarrage immédiat demandé"
+    return "", None
+
+
+# --------------------------------------------------------------------------
 # Point d'entrée
 # --------------------------------------------------------------------------
 def evaluate(offer: JobOffer, cfg: FilterConfig | None = None) -> Verdict:
     cfg = cfg or FilterConfig()
+    stage = cfg.kind == "stage"
     flags: list[str] = []
 
-    reason, extra = check_contract(offer)
+    reason, extra = check_contract_stage(offer) if stage else check_contract(offer)
     if reason:
         return Verdict(False, [reason])
     flags += extra
@@ -435,6 +587,9 @@ def evaluate(offer: JobOffer, cfg: FilterConfig | None = None) -> Verdict:
     if reason:
         return Verdict(False, [reason])
 
+    if stage:
+        return _evaluate_stage_dates(offer, cfg, flags)
+
     rhythm, reason = check_rhythm(offer, cfg)
     if reason:
         return Verdict(False, [reason], rhythm=rhythm)
@@ -448,3 +603,20 @@ def evaluate(offer: JobOffer, cfg: FilterConfig | None = None) -> Verdict:
         flags.append("date de début non précisée : à vérifier")
 
     return Verdict(True, [], flags, rhythm, start)
+
+
+def _evaluate_stage_dates(offer: JobOffer, cfg: FilterConfig, flags: list[str]) -> Verdict:
+    """Fin de l'évaluation d'un stage : pas de rythme, mais fin d'études, durée et début."""
+    reason = check_end_of_studies(offer)
+    if reason:
+        return Verdict(False, [reason])
+    duration, reason, extra = check_duration(offer, cfg)
+    if reason:
+        return Verdict(False, [reason], duration=duration)
+    flags += extra
+    start, reason = check_stage_start(offer, cfg)
+    if reason:
+        return Verdict(False, [reason], start_date=start, duration=duration)
+    if not start:
+        flags.append("date de début non précisée : à vérifier")
+    return Verdict(True, [], flags, start_date=start, duration=duration)

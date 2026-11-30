@@ -61,6 +61,23 @@ def test_remplacement_de_laccroche_conserve_le_reste():
         assert kept in new
 
 
+def test_lien_markdown_rendu_en_lien_cliquable():
+    html_body = resume.md_to_html_body(
+        "# Jane DOE\nTitre\nParis | LinkedIn: [https://www.linkedin.com/in/jane/](https://www.linkedin.com/in/jane/)\n"
+    )
+    assert '<a href="https://www.linkedin.com/in/jane/">https://www.linkedin.com/in/jane/</a>' in html_body
+    assert "](" not in html_body
+
+
+def test_cv_maitre_avec_bom_windows(tmp_path: Path):
+    from jobbot.settings import load_resume_master
+    path = tmp_path / "cv.md"
+    path.write_bytes("﻿# Jane DOE\r\nTitre\r\n".encode("utf-8"))
+    settings = Settings(**{**Settings.from_env(tmp_path).__dict__, "resume_master_path": path})
+    md = load_resume_master(settings)
+    assert resume.md_to_html_body(md).startswith("<h1>Jane DOE</h1>")
+
+
 def test_get_accroche():
     assert resume.get_accroche(MASTER).startswith("Étudiante en B2")
 

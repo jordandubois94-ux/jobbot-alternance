@@ -44,3 +44,32 @@ filters:
   extra_title_exclude: []        # ex. ["wordpress", "magento"]
   extra_school_keywords: []      # ex. ["nom d'une école à bloquer"]
   extra_places: []               # villes d'Île-de-France à ajouter
+
+# --------------------------------------------------------------------------------------------
+# Piste STAGE : cherchée en plus de l'alternance (désactive avec enabled: false).
+# Lieux, nombre d'offres et réglages communs (require_idf, strict_web, extra_*) : hérités d'en haut.
+# Lancer une seule piste : python -m jobbot search --track stage
+# --------------------------------------------------------------------------------------------
+stage:
+  enabled: true
+  queries:
+    - "stage développeur web"
+    - "stage développeur full stack"
+    - "stage développeur front end"
+    - "stage développeur php"
+    - "stage web developer"
+  sites:
+    linkedin:
+      job_type: "I"      # filtre LinkedIn « Stage » (f_JT=I)
+    wttj:
+      search_url: "https://www.welcometothejungle.com/fr/jobs?query={query}&refinementList%5Bcontract_type%5D%5B%5D=internship&aroundQuery={location}"
+    hellowork:
+      search_url: "https://www.hellowork.com/fr-fr/emploi/recherche.html?k={query}&l={location}&c=Stage"
+  filters:
+    # Ta période de disponibilité. Une offre qui annonce un début hors de cette période
+    # (ou moins de 4 semaines avant la fin) est refusée. Sans date dans l'annonce : conservée.
+    available_from: "2027-04-28"
+    available_until: "2027-06-18"
+    # Durée annoncée au-delà de laquelle l'offre est refusée (« stage de 6 mois »).
+    # Entre ta période (~1,7 mois) et cette limite : offre gardée avec un point d'attention « à négocier ».
+    max_duration_months: 3

@@ -18,12 +18,22 @@ from dataclasses import dataclass
 from ..llm import LLMClient, LLMError
 from ..models import JobOffer
 from ..textutils import norm, truncate
+from .rules import FilterConfig
 
 log = logging.getLogger("jobbot.ai_review")
 
-_PROMPT = """Tu vérifies une offre d'alternance pour un étudiant. Analyse UNIQUEMENT le texte ci-dessous.
+_TARGETS = {
+    "alternance": ("une offre d'alternance",
+                   "alternance développeur web / full-stack, niveau Bac+3, rythme 2 semaines en entreprise / "
+                   "1 semaine en cours, en Île-de-France."),
+    "stage": ("une offre de stage",
+              "stage court de développeur web / full-stack (étudiant en 2e/3e année, Bac+2/Bac+3), "
+              "du {start} au {end}, en Île-de-France. Pas de stage de fin d'études."),
+}
 
-Profil recherché : alternance développeur web / full-stack, niveau Bac+3, rythme 2 semaines en entreprise / 1 semaine en cours, en Île-de-France.
+_PROMPT = """Tu vérifies {what} pour un étudiant. Analyse UNIQUEMENT le texte ci-dessous.
+
+Profil recherché : {target}
 
 OFFRE
 Titre : {title}
@@ -50,9 +60,12 @@ class AIVerdict:
     checked: bool = True
 
 
-def review_offer(llm: LLMClient, offer: JobOffer) -> AIVerdict:
+def review_offer(llm: LLMClient, offer: JobOffer, cfg: FilterConfig | None = None) -> AIVerdict:
+    cfg = cfg or FilterConfig()
+    what, target = _TARGETS[cfg.kind]
+    target = target.format(start=cfg.available_from.strftime("%d/%m/%Y"), end=cfg.available_until.strftime("%d/%m/%Y"))
     prompt = _PROMPT.format(
-        title=offer.title, company=offer.company, location=offer.location,
+        what=what, target=target, title=offer.title, company=offer.company, location=offer.location,
         description=truncate(offer.description, 2200),
     )
     try:
@@ -73,8 +86,9 @@ def review_offer(llm: LLMClient, offer: JobOffer) -> AIVerdict:
         return AIVerdict(True, "IA : annonce d'école / CFA")
     if str(data.get("min_level", "")).lower() in ("bac+4", "bac+5"):
         return AIVerdict(True, f"IA : niveau {data['min_level']} minimum")
-    if str(data.get("contract", "")).lower() in ("stage", "cdi", "cdd"):
+    refused = ("alternance", "cdi", "cdd") if cfg.kind == "stage" else ("stage", "cdi", "cdd")
+    if str(data.get("contract", "")).lower() in refused:
         return AIVerdict(True, f"IA : contrat {data['contract']}")
-    if str(data.get("rhythm", "")).lower() == "autre":
+    if cfg.kind == "alternance" and str(data.get("rhythm", "")).lower() == "autre":
         return AIVerdict(True, "IA : rythme d'alternance incompatible")
     return AIVerdict(False)

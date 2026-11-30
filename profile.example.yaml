@@ -28,6 +28,18 @@ target_role:
     Étudiant en B2 d'informatique à Efrei Paris, je recherche une alternance de développeur web / full-stack
     pour ma 3e année (Bac+3) à partir de septembre 2027 en Île-de-France.
 
+# Piste STAGE : remplace target_role pour les offres de stage (CV, lettre, formulaires).
+internship_role:
+  title: "Web Developer Full-Stack - Stage"
+  contract_type: "Stage"
+  availability: "Du 28/04/2027 au 18/06/2027"
+  start_date: "2027-04-28"       # champs « date de début » des formulaires
+  end_date: "2027-06-18"         # champs « date de fin »
+  rhythm: "Temps plein (stage)"
+  summary: >
+    Étudiant en informatique à Efrei Paris, je recherche un stage de développeur web / full-stack
+    du 28 avril au 18 juin 2027 en Île-de-France.
+
 education:
   - institution: "Efrei Paris"
     degree: "Bachelor / Programme informatique (B2)"
