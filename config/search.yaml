@@ -2,8 +2,10 @@
 
 # Sources interrogées (modifiable avec --sources).
 #   francetravail, labonnealternance : API officielles (alternance seulement), clés gratuites dans .env
-#   linkedin, hellowork             : lecture des pages publiques (alternance + stage)
-sources: [francetravail, labonnealternance, linkedin, hellowork]
+#   linkedin_alertes                 : alertes emploi LinkedIn reçues dans Gmail (alternance + stage)
+#   hellowork                        : lecture des pages publiques (alternance + stage)
+#   linkedin                         : ancienne lecture des pages publiques LinkedIn (bloquée vite : 429)
+sources: [francetravail, labonnealternance, linkedin_alertes, hellowork]
 
 # Requêtes envoyées à chaque site (une recherche par requête x lieu).
 queries:
@@ -27,6 +29,8 @@ sites:
   linkedin:
     max_age_days: 14     # offres publiées depuis N jours
     pages: 2             # pages de résultats (25 offres) par requête et par lieu
+  linkedin_alertes:
+    days: 14                     # e-mails d'alerte des N derniers jours (les offres déjà vues sont ignorées)
   francetravail:
     keywords: ["developpeur web", "developpeur full stack", "developpeur front", "developpeur php"]
     region: "11"                 # 11 = Île-de-France

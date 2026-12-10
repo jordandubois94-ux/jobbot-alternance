@@ -10,7 +10,7 @@ Le bot **ne touche pas au CV** et **n'envoie rien** : tu postules toi-même, ave
 
 ```
 python -m jobbot
-  1. cherche   France Travail, La bonne alternance, LinkedIn, HelloWork -> offres jamais vues + filtres stricts
+  1. cherche   France Travail, La bonne alternance, alertes LinkedIn (Gmail), HelloWork -> offres jamais vues + filtres
   2. écrit     une lettre par offre retenue (PDF 1 page + texte à copier)
   3. ouvre     outputs\AAAA-MM-JJ\recap.html : une carte par offre, avec le lien pour postuler
 ```
@@ -36,8 +36,21 @@ python -m jobbot models               # vérifie la clé API et les modèles
 |---|---|---|
 | **France Travail** (API officielle « Offres d'emploi v2 ») | alternance | gratuit : crée une application sur [francetravail.io](https://francetravail.io), abonne-la à « Offres d'emploi v2 », copie `FRANCE_TRAVAIL_CLIENT_ID` et `FRANCE_TRAVAIL_CLIENT_SECRET` dans `.env` |
 | **La bonne alternance** (API officielle de l'État, regroupe LBA + France Travail + partenaires) | alternance | gratuit : compte sur [api.apprentissage.beta.gouv.fr](https://api.apprentissage.beta.gouv.fr/fr/compte/profil), génère une clé, copie-la dans `LBA_API_KEY` |
-| **LinkedIn** (pages publiques) | alternance + stage | aucune clé |
+| **Alertes LinkedIn** (e-mails reçus dans Gmail) | alternance + stage | crée tes alertes sur LinkedIn (voir ci-dessous), puis `GMAIL_ADDRESS` et `GMAIL_APP_PASSWORD` dans `.env` |
 | **HelloWork** (pages publiques) | alternance + stage | aucune clé |
+
+### Alertes LinkedIn par e-mail
+
+1. Sur LinkedIn, fais une recherche (ex. « alternance développeur web », lieu « Île-de-France ») puis active
+   **Créer une alerte**, fréquence **tous les jours**, envoi **par e-mail**. Fais-en une autre pour « stage développeur web ».
+2. Sur ton compte Google, active la **validation en 2 étapes**, puis crée un **mot de passe d'application** sur
+   https://myaccount.google.com/apppasswords (nom : jobbot).
+3. Dans `.env` : `GMAIL_ADDRESS=ton.adresse@gmail.com` et `GMAIL_APP_PASSWORD=` les 16 lettres données par Google.
+
+Le bot lit les e-mails LinkedIn des 14 derniers jours (`sites.linkedin_alertes.days`) **en lecture seule** : rien n'est
+supprimé ni marqué comme lu. L'e-mail ne donne que le titre, l'entreprise et le lieu : une offre dont le titre ne dit ni
+« alternance » ni « stage » est écartée, et la lettre est moins ciblée (point d'attention « lis l'offre sur LinkedIn »).
+Le mot de passe d'application se révoque à tout moment sur la même page Google.
 
 Sans clé, une source API est simplement ignorée (message « source ignorée »). Une même offre publiée sur plusieurs
 sources n'apparaît qu'une fois (même entreprise + même intitulé). Réglages par source : `sites:` dans `config/search.yaml`.
@@ -61,7 +74,7 @@ Une offre déjà vue ne revient jamais, même si tu ne l'as pas envoyée (elle r
 | Commande | Rôle |
 |---|---|
 | `python -m jobbot` (ou `run`) `[--no-open] [--no-ai] [--limit N] [--sources ...] [--track stage]` | Tout enchaîner. `--no-ai` : lettre modèle, sans LLM. |
-| `search [--dry-run] [--recheck] [--sources francetravail,labonnealternance,linkedin,hellowork] [--max 40] [--track alternance\|stage]` | Recherche seule. `--dry-run` : affiche sans rien mémoriser. `--recheck` : réexamine les offres déjà vues. |
+| `search [--dry-run] [--recheck] [--sources francetravail,labonnealternance,linkedin_alertes,hellowork] [--max 40] [--track alternance\|stage]` | Recherche seule. `--dry-run` : affiche sans rien mémoriser. `--recheck` : réexamine les offres déjà vues. |
 | `letters [--limit N] [--no-ai] [--no-open]` | Écrit les lettres des offres retenues, puis met à jour la page récap. |
 | `add <url> [--kind alternance\|stage] [--force]` | Ajoute une offre trouvée à la main (puis `letters`). |
 | `envoyee <NN> [--jour AAAA-MM-JJ]` | Marque une offre comme envoyée (`3` ou `03` = dossier `03_…` ; cherché aujourd'hui, puis les jours précédents). |
@@ -135,7 +148,7 @@ job-application-agent/
 ├── jobbot/
 │   ├── cli.py              commandes
 │   ├── pipeline.py         recherche -> lettres
-│   ├── scraping/           francetravail, labonnealternance (API), linkedin, hellowork
+│   ├── scraping/           francetravail, labonnealternance (API), linkedin_email (alertes Gmail), hellowork, linkedin
 │   ├── filtering/rules.py  filtres stricts
 │   ├── tracks.py           pistes alternance / stage
 │   ├── storage.py          mémoire SQLite
@@ -150,8 +163,10 @@ job-application-agent/
   ouvre l'URL affichée, corrige les filtres de l'URL dans `config/search.yaml` (`sites.<site>.search_url`).
 * **Welcome to the Jungle n'est plus interrogé** : le site bloque les robots (pare-feu, `robots.txt`). Beaucoup de ses offres
   d'alternance remontent quand même via La bonne alternance et France Travail ; sinon, postule directement sur WTTJ.
-* **LinkedIn et HelloWork** interdisent eux aussi les robots dans leur `robots.txt`, et peuvent bloquer ton adresse IP
-  si le volume est trop important. Garde `max_results_per_source` raisonnable, ou retire-les de `sources:`.
+* **HelloWork** interdit lui aussi les robots dans son `robots.txt` et peut bloquer ton adresse IP si le volume est trop
+  important. Garde `max_results_per_source` raisonnable, ou retire-le de `sources:`.
+* **L'ancienne lecture directe de LinkedIn** (`linkedin`) est toujours disponible (`--sources linkedin`) mais n'est plus
+  utilisée par défaut : LinkedIn l'interdit et la bloque vite (erreur 429).
 * **Calendrier 2027.** Beaucoup d'alternances de septembre 2027 sont publiées à partir de début 2027 : peu de résultats
   avant, c'est normal. Lance `python -m jobbot` chaque jour.
 * **Ancienne version.** Les statuts de l'ancienne base (`generated`, `applied`, `skipped`) sont convertis automatiquement.

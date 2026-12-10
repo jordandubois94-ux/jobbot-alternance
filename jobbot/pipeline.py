@@ -84,7 +84,7 @@ def run_search(settings: Settings, store: OfferStore, *, sources: list[str] | No
                recheck: bool = False, tracks: list[str] | None = None, say: Say = print) -> SearchReport:
     """Étape 1 pour chaque piste active (alternance, stage) : scraping -> filtres -> mémoire."""
     config = load_search_config(settings)
-    names = sources or config.get("sources") or ["francetravail", "labonnealternance", "linkedin", "hellowork"]
+    names = sources or config.get("sources") or ["francetravail", "labonnealternance", "linkedin_alertes", "hellowork"]
     report = SearchReport()
     for track in load_tracks(config, tracks):
         say(f"\n=============== Piste : {track.label} ===============")

@@ -12,6 +12,7 @@ from .francetravail import FranceTravailScraper
 from .hellowork import HelloWorkScraper
 from .labonnealternance import LaBonneAlternanceScraper
 from .linkedin import LinkedInScraper
+from .linkedin_email import LinkedInEmailScraper
 
 
 class GenericScraper(PlaywrightScraper):
@@ -27,6 +28,7 @@ class GenericScraper(PlaywrightScraper):
 SCRAPERS: dict[str, type[Scraper]] = {
     "francetravail": FranceTravailScraper,
     "labonnealternance": LaBonneAlternanceScraper,
+    "linkedin_alertes": LinkedInEmailScraper,
     "linkedin": LinkedInScraper,
     "hellowork": HelloWorkScraper,
 }

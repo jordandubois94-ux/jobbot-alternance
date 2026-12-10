@@ -38,7 +38,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     def add_search_args(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--sources", help="liste séparée par des virgules (ex. francetravail,labonnealternance,linkedin,hellowork)")
+        p.add_argument("--sources", help="liste séparée par des virgules (ex. francetravail,labonnealternance,linkedin_alertes,hellowork)")
         p.add_argument("--max", type=int, dest="max_results", help="offres nouvelles max par source")
         p.add_argument("--track", choices=["alternance", "stage"], action="append",
                        help="ne cherche que cette piste (répétable ; par défaut : toutes les pistes actives)")
