@@ -8,9 +8,10 @@ from urllib.parse import urlparse
 
 from ..settings import ConfigError
 from .base import PlaywrightScraper, Scraper
+from .francetravail import FranceTravailScraper
 from .hellowork import HelloWorkScraper
+from .labonnealternance import LaBonneAlternanceScraper
 from .linkedin import LinkedInScraper
-from .wttj import WTTJScraper
 
 
 class GenericScraper(PlaywrightScraper):
@@ -24,9 +25,10 @@ class GenericScraper(PlaywrightScraper):
 
 
 SCRAPERS: dict[str, type[Scraper]] = {
-    "wttj": WTTJScraper,
-    "hellowork": HelloWorkScraper,
+    "francetravail": FranceTravailScraper,
+    "labonnealternance": LaBonneAlternanceScraper,
     "linkedin": LinkedInScraper,
+    "hellowork": HelloWorkScraper,
 }
 
 
@@ -41,8 +43,7 @@ def build_scrapers(names: list[str], search_config: dict[str, Any], *, headless:
 def scraper_for_url(url: str, search_config: dict[str, Any], *, headless: bool = True) -> Scraper:
     host = (urlparse(url).hostname or "").lower()
     site_configs = search_config.get("sites", {}) or {}
-    for name, host_part in (("linkedin", "linkedin.com"), ("wttj", "welcometothejungle.com"),
-                            ("hellowork", "hellowork.com")):
+    for name, host_part in (("linkedin", "linkedin.com"), ("hellowork", "hellowork.com")):
         if host_part in host:
             return SCRAPERS[name](site_configs.get(name, {}) or {}, headless=headless)
     return GenericScraper({}, headless=headless)

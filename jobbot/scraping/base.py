@@ -28,10 +28,14 @@ class Scraper(ABC):
     """Un scraper produit des offres COMPLÈTES (description incluse), déjà dédoublonnées."""
 
     name = "base"
+    kinds: tuple[str, ...] = ("alternance", "stage")     # pistes que cette source sait chercher
 
     def __init__(self, config: dict[str, Any], *, headless: bool = True):
         self.config = config            # section de config/search.yaml propre à ce site
         self.headless = headless
+
+    def supports(self, kind: str) -> bool:
+        return kind in self.kinds
 
     @abstractmethod
     def search(self, queries: list[str], locations: list[str], max_results: int,

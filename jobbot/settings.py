@@ -59,7 +59,6 @@ class Settings:
     root: Path
     data_dir: Path
     outputs_dir: Path
-    browser_profile_dir: Path
     db_path: Path
     profile_path: Path
     search_config_path: Path
@@ -73,11 +72,6 @@ class Settings:
     llm_tpm_limit: int
     llm_max_wait: float
     llm_timeout: float
-    # --- Comptes ---
-    linkedin_email: str
-    linkedin_password: str
-    ats_email: str
-    ats_password: str
     # --- Divers ---
     scrape_headless: bool
 
@@ -86,8 +80,7 @@ class Settings:
         return cls(
             root=root,
             data_dir=root / "data",
-            outputs_dir=root / "outputs" / "candidatures",
-            browser_profile_dir=root / ".playwright_session",
+            outputs_dir=root / "outputs",
             db_path=root / "data" / "jobbot.db",
             profile_path=Path(_env("PROFILE_PATH") or root / "profile.yaml"),
             search_config_path=root / "config" / "search.yaml",
@@ -102,10 +95,6 @@ class Settings:
             llm_tpm_limit=int(_env_number("LLM_TPM_LIMIT", 6000)),
             llm_max_wait=_env_number("LLM_MAX_WAIT", 45),
             llm_timeout=_env_number("LLM_TIMEOUT", 60),
-            linkedin_email=_env("LINKEDIN_EMAIL"),
-            linkedin_password=_env("LINKEDIN_PASSWORD"),
-            ats_email=_env("ATS_EMAIL"),
-            ats_password=_env("ATS_PASSWORD"),
             scrape_headless=_env("SCRAPE_HEADLESS", "1") not in ("0", "false", "False", "non"),
         )
 

@@ -158,6 +158,15 @@ p { margin: 0 0 calc(10px * var(--gap)); text-align: justify; }
 """
 
 
+GREETING = "Madame, Monsieur,"
+CLOSING = "Dans l’attente de votre retour, je vous adresse mes cordiales salutations."
+
+
+def letter_plain_text(paragraphs: list[str], profile: Profile) -> str:
+    """Lettre complète en texte brut, prête à coller dans un champ « message » de formulaire."""
+    return "\n\n".join([GREETING, *paragraphs, CLOSING, profile.full_name]) + "\n"
+
+
 def render_letter_html(offer: JobOffer, profile: Profile, paragraphs: list[str], today: date | None = None) -> str:
     today = today or date.today()
     e = html.escape
@@ -180,8 +189,8 @@ def render_letter_html(offer: JobOffer, profile: Profile, paragraphs: list[str],
         f'<div class="date">{e(profile.city or "")}, le {french_date(today)}</div>'
         f'<div class="recipient">{recipient}</div>'
         f'<div class="subject">Objet : {e(subject)}</div>'
-        f"<p>Madame, Monsieur,</p>{body}"
-        f'<div class="closing">Dans l’attente de votre retour, je vous adresse mes cordiales salutations.</div>'
+        f"<p>{GREETING}</p>{body}"
+        f'<div class="closing">{CLOSING}</div>'
         f'<div class="signature">{e(profile.full_name)}</div>'
         f"</div></body></html>"
     )

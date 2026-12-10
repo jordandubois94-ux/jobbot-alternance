@@ -1,4 +1,4 @@
-"""HelloWork : même principe que WTTJ (liens d'annonces repérés par le motif de l'URL).
+"""HelloWork : page de résultats rendue par le navigateur, liens d'annonces repérés par le motif de l'URL.
 
 L'URL de recherche est configurable dans config/search.yaml (clé `hellowork.search_url`).
 """

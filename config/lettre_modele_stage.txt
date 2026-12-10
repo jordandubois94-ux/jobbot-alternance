@@ -1,0 +1,5 @@
+Étudiant en informatique à Efrei Paris, je recherche un stage de développeur web full-stack du 28 avril au 18 juin 2027, en Île-de-France. Votre offre « {title} » chez {company} correspond à ce que je cherche, et ce stage serait pour moi l'occasion de progresser sur un vrai projet d'équipe.
+
+J'ai déjà une première expérience du développement full-stack. Lors de mon stage chez Ptitangescrap, j'ai refait le site de l'entreprise (boutique en ligne et réservation d'ateliers) en HTML, CSS, JavaScript, PHP et MySQL. À l'école, j'ai aussi réalisé des projets en Java, Python, MySQL et C, dont plusieurs en équipe.
+
+Je suis sérieux, autonome et j'aime comprendre le besoin avant de coder, un réflexe acquis en restauration puis en stage. Je suis disponible à temps plein sur toute cette période et je serais heureux d'échanger avec vous pour vous présenter mon parcours et rejoindre {company} au printemps 2027.

@@ -163,26 +163,6 @@ class Profile:
         subset = {k: self.raw[k] for k in sections if k in self.raw}
         return yaml.safe_dump(subset, allow_unicode=True, sort_keys=False, width=1000)
 
-    def form_text(self) -> str:
-        """Version courte (identité + cible + études) pour le remplissage de formulaires."""
-        base = {
-            "identité": {
-                "prénom": self.first_name, "nom": self.last_name, "email": self.email,
-                "téléphone": self.phone, "ville": self.city, "code_postal": self.postal_code,
-                "pays": self.country, "linkedin": self.linkedin,
-                "autorisation_de_travail": self.work_authorization,
-            },
-            "recherche": {
-                "contrat": self._target.get("contract_type", "Alternance"),
-                "début": self._target.get("availability", "À partir de 09/2027"),
-                "fin": self.end_iso or "non applicable",
-                "rythme": self.rhythm, "niveau": self.level,
-            },
-            "études": [{"école": e.get("institution"), "diplôme": e.get("degree")}
-                       for e in (self.raw.get("education") or [])[:1]],
-        }
-        return yaml.safe_dump(base, allow_unicode=True, sort_keys=False, width=1000)
-
 
 def load_profile(settings: Settings) -> Profile:
     if not settings.profile_path.exists():

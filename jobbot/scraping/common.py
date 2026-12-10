@@ -70,7 +70,7 @@ def _location_text(posting: dict[str, Any]) -> str:
 
 
 def parse_jsonld_job(html: str, url: str, source: str) -> JobOffer | None:
-    """Lit le bloc JSON-LD `JobPosting` d'une page d'annonce (WTTJ, HelloWork… en publient un)."""
+    """Lit le bloc JSON-LD `JobPosting` d'une page d'annonce (HelloWork et beaucoup de sites carrière en publient un)."""
     soup = BeautifulSoup(html or "", "html.parser")
     for script in soup.find_all("script", type="application/ld+json"):
         try:

@@ -1,10 +1,12 @@
-"""Test d'intégration : recherche -> filtrage -> mémorisation -> génération, avec un faux scraper."""
+"""Test d'intégration : recherche -> filtrage -> mémorisation -> lettres, avec un faux scraper."""
 
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
 from jobbot import pipeline
+from jobbot.documents.pdf import DocumentError
 from jobbot.models import JobOffer
 from jobbot.storage import OfferStore
 
@@ -66,7 +68,7 @@ def env(settings, tmp_path, monkeypatch):
 
 def test_recherche_filtre_et_memorise(env):
     settings, store = env
-    report = pipeline.run_search(settings, store, use_ai=False, say=lambda _: None)
+    report = pipeline.run_search(settings, store, say=lambda _: None)
     assert report.scanned == 4 and len(report.kept) == 1
     assert report.reasons["stage"] == 1 and report.reasons["rythme incompatible"] == 1
     assert report.reasons["doublon"] == 1
@@ -79,47 +81,98 @@ def test_recherche_filtre_et_memorise(env):
 
 def test_deuxieme_passage_ne_relit_pas_les_offres_connues(env):
     settings, store = env
-    pipeline.run_search(settings, store, use_ai=False, say=lambda _: None)
-    report = pipeline.run_search(settings, store, use_ai=False, say=lambda _: None)
+    pipeline.run_search(settings, store, say=lambda _: None)
+    report = pipeline.run_search(settings, store, say=lambda _: None)
     assert report.scanned == 0                      # tout est déjà en mémoire
-    report = pipeline.run_search(settings, store, use_ai=False, recheck=True, say=lambda _: None)
+    report = pipeline.run_search(settings, store, recheck=True, say=lambda _: None)
     assert report.scanned == 4                      # --recheck réexamine tout
 
 
 def test_dry_run_nenregistre_rien(env):
     settings, store = env
-    pipeline.run_search(settings, store, use_ai=False, dry_run=True, say=lambda _: None)
+    pipeline.run_search(settings, store, dry_run=True, say=lambda _: None)
     assert store.list() == []
 
 
-def test_generation_des_documents_pour_les_offres_retenues(env, profile, master_md):
+def test_lettres_pour_les_offres_retenues(env, profile, master_md):
     settings, store = env
     settings.resume_master_path.write_text(master_md, encoding="utf-8")
-    pipeline.run_search(settings, store, use_ai=False, say=lambda _: None)
-    bundles = pipeline.run_generate(settings, store, profile, use_ai=False, say=lambda _: None)
+    pipeline.run_search(settings, store, say=lambda _: None)
+    bundles = pipeline.run_letters(settings, store, profile, use_ai=False, today=date(2026, 12, 10), say=lambda _: None)
     assert len(bundles) == 1
     folder = bundles[0].folder
-    assert (folder / "CV_Doe_Jane.pdf").exists() and (folder / "Lettre_Motivation_Doe_Jane.pdf").exists()
-    assert (folder / "infos_offre.txt").exists() and (folder / "offre.json").exists()
+    assert folder.parent.name == "2026-12-10"
+    assert (folder / "Lettre_Motivation_Doe_Jane.pdf").exists() and (folder / "Lettre_Motivation_Doe_Jane.txt").exists()
+    assert not list(folder.glob("CV_*"))
     stored = store.get("fake.com/jobs/1")
-    assert stored.status == "generated" and stored.folder == str(folder)
-    assert pipeline.run_generate(settings, store, profile, use_ai=False, say=lambda _: None) == []   # rien en attente
+    assert stored.status == "ready" and stored.folder == str(folder)
+    assert pipeline.run_letters(settings, store, profile, use_ai=False, say=lambda _: None) == []   # rien en attente
+
+
+def test_echec_dune_lettre_passe_en_failed_et_continue(env, profile, master_md, monkeypatch):
+    settings, store = env
+    settings.resume_master_path.write_text(master_md, encoding="utf-8")
+    store.save(JobOffer(url="https://a.com/1", title="Dev web", company="A"), "kept")
+    store.save(JobOffer(url="https://b.com/2", title="Dev web", company="B"), "kept")
+    real = pipeline.generate_bundle
+
+    def flaky(offer, **kw):
+        if offer.company == "A":
+            raise DocumentError("trop long")
+        return real(offer, **kw)
+
+    monkeypatch.setattr(pipeline, "generate_bundle", flaky)
+    bundles = pipeline.run_letters(settings, store, profile, use_ai=False, today=date(2026, 12, 10), say=lambda _: None)
+    assert [b.offer.company for b in bundles] == ["B"]
+    assert store.get("a.com/1").status == "failed" and store.get("b.com/2").status == "ready"
 
 
 def test_cv_maitre_manquant_donne_un_message_clair(env, profile):
     """Sans sections de CV dans profile.yaml ET sans resume_master.md : message clair."""
     settings, store = env
-    pipeline.run_search(settings, store, use_ai=False, say=lambda _: None)
+    pipeline.run_search(settings, store, say=lambda _: None)
     from jobbot.profile import Profile
     from jobbot.settings import ConfigError
     bare = Profile({"personal": profile.raw["personal"]})
     with pytest.raises(ConfigError, match="CV maître introuvable"):
-        pipeline.run_generate(settings, store, bare, use_ai=False, say=lambda _: None)
+        pipeline.run_letters(settings, store, bare, use_ai=False, say=lambda _: None)
 
 
-def test_resolve_folder_par_prefixe(env):
-    settings, _ = env
-    (settings.outputs_dir / "03_Finastra_Dev").mkdir(parents=True)
-    assert pipeline.resolve_folder(settings, "03").name == "03_Finastra_Dev"
-    with pytest.raises(FileNotFoundError):
-        pipeline.resolve_folder(settings, "99")
+def test_erreur_inattendue_et_nouvel_essai_au_lancement_suivant(env, profile, master_md, monkeypatch):
+    settings, store = env
+    settings.resume_master_path.write_text(master_md, encoding="utf-8")
+    store.save(JobOffer(url="https://a.com/1", title="Dev web", company="A"), "kept")
+    store.save(JobOffer(url="https://b.com/2", title="Dev web", company="B"), "kept")
+    real = pipeline.generate_bundle
+
+    def flaky(offer, **kw):
+        if offer.company == "A":
+            raise RuntimeError("Chromium a planté")       # erreur hors DocumentError/OSError
+        return real(offer, **kw)
+
+    monkeypatch.setattr(pipeline, "generate_bundle", flaky)
+    run = lambda: pipeline.run_letters(settings, store, profile, use_ai=False, today=date(2026, 12, 10),
+                                       say=lambda _: None)
+    assert [b.offer.company for b in run()] == ["B"]
+    assert store.get("a.com/1").status == "failed"
+    monkeypatch.setattr(pipeline, "generate_bundle", real)
+    assert [b.offer.company for b in run()] == ["A"]      # l'offre en échec est retentée
+    assert store.get("a.com/1").status == "ready"
+
+
+def test_source_sans_cle_ignoree_sans_erreur(env, monkeypatch):
+    from jobbot.settings import ConfigError
+    settings, store = env
+
+    class NoKey(FakeScraper):
+        name = "francetravail"
+
+        def search(self, *a, **k):
+            raise ConfigError("FRANCE_TRAVAIL_CLIENT_ID absent du fichier .env.")
+            yield  # pragma: no cover
+
+    monkeypatch.setattr(pipeline, "build_scrapers", lambda names, cfg, headless=True: [NoKey(), FakeScraper()])
+    lines = []
+    report = pipeline.run_search(settings, store, say=lines.append)
+    assert report.errors == [] and report.scanned == 4
+    assert any("ignorée" in line and "FRANCE_TRAVAIL_CLIENT_ID" in line for line in lines)

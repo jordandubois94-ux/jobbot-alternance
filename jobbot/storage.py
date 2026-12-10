@@ -2,11 +2,10 @@
 
 Statuts possibles d'une offre :
     rejected   écartée par le filtrage (la raison est conservée)
-    kept       retenue, documents pas encore générés
-    generated  dossier CV + lettre prêt, en attente de validation / dépôt
-    applied    candidature envoyée
-    skipped    refusée par toi à l'étape de validation
-    failed     erreur pendant la génération ou le dépôt
+    kept       retenue, lettre pas encore écrite
+    ready      lettre prête : à toi d'envoyer la candidature
+    sent       candidature envoyée (marquée par `python -m jobbot envoyee NN`)
+    failed     erreur pendant l'écriture de la lettre
 """
 
 from __future__ import annotations
@@ -19,7 +18,10 @@ from pathlib import Path
 
 from .models import JobOffer
 
-STATUSES = ("rejected", "kept", "generated", "applied", "skipped", "failed")
+STATUSES = ("rejected", "kept", "ready", "sent", "failed")
+
+# Statuts de l'ancienne version (dépôt automatique) -> nouveaux statuts.
+_OLD_STATUSES = {"generated": "ready", "skipped": "ready", "applied": "sent"}
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS offers (
@@ -71,6 +73,8 @@ class OfferStore:
         self._db.executescript(_SCHEMA)
         # Base créée avant les pistes : tout ce qui existe a été examiné comme alternance.
         self._db.execute("INSERT OR IGNORE INTO seen (key, kind) SELECT key, 'alternance' FROM offers")
+        for old, new in _OLD_STATUSES.items():
+            self._db.execute("UPDATE offers SET status = ? WHERE status = ?", (new, old))
         self._db.commit()
 
     def close(self) -> None:

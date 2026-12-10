@@ -5,7 +5,7 @@ import pytest
 from jobbot.models import JobOffer
 from jobbot.scraping.common import html_to_text, parse_generic_page, parse_jsonld_job
 from jobbot.scraping.linkedin import extract_external_apply_url, parse_detail, parse_search_cards
-from jobbot.storage import OfferStore
+from jobbot.storage import STATUSES, OfferStore
 
 
 def make_offer(url="https://www.linkedin.com/jobs/view/3912345678", **kw):
@@ -19,16 +19,16 @@ def test_sauvegarde_lecture_et_mise_a_jour():
     assert not store.is_known(offer.key)
     store.save(offer, "kept", "ok")
     assert store.is_known(offer.key) and store.get(offer.key).status == "kept"
-    store.update(offer.key, status="generated", folder="/tmp/x")
+    store.update(offer.key, status="ready", folder="/tmp/x")
     stored = store.get(offer.key)
-    assert stored.status == "generated" and stored.folder == "/tmp/x" and stored.offer.title == "Dev web"
-    assert store.counts() == {"generated": 1}
+    assert stored.status == "ready" and stored.folder == "/tmp/x" and stored.offer.title == "Dev web"
+    assert store.counts() == {"ready": 1}
 
 
 def test_resauvegarde_conserve_la_premiere_date_et_le_dossier():
     store = OfferStore(":memory:")
     offer = make_offer()
-    store.save(offer, "generated", folder="/tmp/x")
+    store.save(offer, "ready", folder="/tmp/x")
     first_seen = store.get(offer.key).first_seen
     store.save(offer, "kept", "réexamen")
     again = store.get(offer.key)
@@ -53,9 +53,27 @@ def test_statut_invalide():
 def test_liste_par_statut():
     store = OfferStore(":memory:")
     store.save(make_offer("https://a.com/1", title="A"), "kept")
-    store.save(make_offer("https://a.com/2", title="B"), "applied")
+    store.save(make_offer("https://a.com/2", title="B"), "sent")
     assert [s.offer.title for s in store.list("kept")] == ["A"]
     assert len(store.list()) == 2
+
+
+def test_statuts_valides():
+    assert STATUSES == ("rejected", "kept", "ready", "sent", "failed")
+
+
+@pytest.mark.parametrize("old, new", [("applied", "sent"), ("generated", "ready"), ("skipped", "ready")])
+def test_migration_des_anciens_statuts(tmp_path, old, new):
+    db = tmp_path / "j.db"
+    store = OfferStore(db)
+    offer = make_offer()
+    store.save(offer, "kept")
+    store._db.execute("UPDATE offers SET status = ?", (old,))
+    store._db.commit()
+    store.close()
+    migrated = OfferStore(db)
+    assert migrated.get(offer.key).status == new
+    migrated.close()
 
 
 # --- Parseurs -------------------------------------------------------------------------

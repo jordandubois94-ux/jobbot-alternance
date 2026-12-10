@@ -1,7 +1,7 @@
-"""Orchestration des 4 étapes : recherche -> génération -> validation -> dépôt.
+"""Orchestration : recherche des nouvelles offres -> lettre de motivation pour chacune.
 
-Chaque fonction est indépendante : tu peux lancer une étape seule (`search`, `generate`, `apply`)
-ou tout enchaîner (`run`).
+Chaque étape peut se lancer seule (`search`, `letters`) ou tout s'enchaîner (`run`).
+L'envoi des candidatures, lui, est fait à la main.
 """
 
 from __future__ import annotations
@@ -9,23 +9,19 @@ from __future__ import annotations
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
-from pathlib import Path
+from datetime import date
 from typing import Callable
 
-from .documents.bundle import Bundle, generate_bundle, load_bundle
-from .documents.pdf import DocumentError, PdfRenderer
+from .documents.bundle import Bundle, generate_bundle
+from .documents.pdf import PdfRenderer
 from .filtering import FilterConfig, evaluate
-from .filtering.ai_review import review_offer
 from .llm import LLMClient, LLMError
 from .models import JobOffer
 from .profile import Profile
 from .scraping import build_scrapers, scraper_for_url
 from .documents.cv_source import load_cv_master
-from .settings import Settings, load_search_config
-from .storage import OfferStore, StoredOffer
-from .submission import review
-from .submission.applier import Outcome, apply_to_offer
-from .submission.browser import persistent_context
+from .settings import ConfigError, Settings, load_search_config
+from .storage import OfferStore
 from .textutils import canonical_key
 from .tracks import Track, load_tracks
 
@@ -46,7 +42,7 @@ def make_llm(settings: Settings, *, required: bool = False) -> LLMClient | None:
         return None
 
 
-def decide(offer: JobOffer, cfg: FilterConfig, store: OfferStore, llm: LLMClient | None) -> tuple[str, str]:
+def decide(offer: JobOffer, cfg: FilterConfig, store: OfferStore) -> tuple[str, str]:
     """Verdict complet d'une offre -> (statut, raison). Met aussi à jour offer.kind / flags / rhythm / dates."""
     offer.kind = cfg.kind
     verdict = evaluate(offer, cfg)
@@ -56,12 +52,6 @@ def decide(offer: JobOffer, cfg: FilterConfig, store: OfferStore, llm: LLMClient
     offer.flags = list(dict.fromkeys(offer.flags + verdict.flags))
     if store.is_duplicate(offer):
         return "rejected", "doublon (même offre déjà vue sur une autre source)"
-    if llm is not None:
-        ai = review_offer(llm, offer, cfg)
-        if ai.veto:
-            return "rejected", ai.reason
-        if not ai.checked:
-            offer.flags.append("non contre-vérifiée par l'IA")
     return "kept", "; ".join(offer.flags)
 
 
@@ -90,30 +80,28 @@ def _reason_bucket(reason: str) -> str:
 
 
 def run_search(settings: Settings, store: OfferStore, *, sources: list[str] | None = None,
-               max_per_source: int | None = None, use_ai: bool = True, dry_run: bool = False,
+               max_per_source: int | None = None, dry_run: bool = False,
                recheck: bool = False, tracks: list[str] | None = None, say: Say = print) -> SearchReport:
     """Étape 1 pour chaque piste active (alternance, stage) : scraping -> filtres -> mémoire."""
     config = load_search_config(settings)
-    names = sources or config.get("sources") or ["wttj", "hellowork", "linkedin"]
-    llm = make_llm(settings) if (use_ai and not dry_run) else None
-    if use_ai and not dry_run and llm is None:
-        say("! LLM_API_KEY absente : contre-vérification IA désactivée (règles seules).")
-
+    names = sources or config.get("sources") or ["francetravail", "labonnealternance", "linkedin", "hellowork"]
     report = SearchReport()
     for track in load_tracks(config, tracks):
         say(f"\n=============== Piste : {track.label} ===============")
         _search_track(settings, store, track, names, max_per_source or track.max_results,
-                      llm=llm, dry_run=dry_run, recheck=recheck, report=report, say=say)
+                      dry_run=dry_run, recheck=recheck, report=report, say=say)
     return report
 
 
 def _search_track(settings: Settings, store: OfferStore, track: Track, names: list[str], limit: int, *,
-                  llm: LLMClient | None, dry_run: bool, recheck: bool, report: SearchReport, say: Say) -> None:
+                  dry_run: bool, recheck: bool, report: SearchReport, say: Say) -> None:
     if recheck:
         known: Callable[[str], bool] = lambda url: False
     else:
         known = lambda url: store.is_known(canonical_key(url), track.kind)
     for scraper in build_scrapers(names, track.scraper_config(), headless=settings.scrape_headless):
+        if hasattr(scraper, "supports") and not scraper.supports(track.kind):     # ex. les API d'alternance pour la piste stage
+            continue
         say(f"\n--- {scraper.name} ({track.label.lower()}) ---")
         found = 0
         try:
@@ -121,7 +109,7 @@ def _search_track(settings: Settings, store: OfferStore, track: Track, names: li
                 found += 1
                 report.scanned += 1
                 report.scanned_by_kind[track.kind] += 1
-                status, reason = decide(offer, track.filters, store, llm)
+                status, reason = decide(offer, track.filters, store)
                 if status == "rejected":
                     report.reasons[_reason_bucket(reason)] += 1
                     say(f"  x {offer.title[:55]:<55} | {offer.company[:22]:<22} -> {reason}")
@@ -130,6 +118,9 @@ def _search_track(settings: Settings, store: OfferStore, track: Track, names: li
                     say(f"  OK {offer.title[:54]:<54} | {offer.company[:22]:<22} {('(' + reason + ')') if reason else ''}")
                 if not dry_run:
                     store.save(offer, status, reason)
+        except ConfigError as exc:              # clé d'API absente : la source est simplement ignorée
+            say(f"  - source ignorée : {exc}")
+            continue
         except Exception as exc:
             log.exception("Source %s en erreur", scraper.name)
             report.errors.append(f"{scraper.name} ({track.kind}) : {exc}")
@@ -140,7 +131,7 @@ def _search_track(settings: Settings, store: OfferStore, track: Track, names: li
 
 
 def add_offer_from_url(settings: Settings, store: OfferStore, url: str, *, force: bool = False,
-                       use_ai: bool = True, kind: str | None = None, say: Say = print) -> JobOffer | None:
+                       kind: str | None = None, say: Say = print) -> JobOffer | None:
     """Ajoute à la main une offre (par son URL) et lui applique les mêmes filtres.
 
     Sans `kind`, l'offre est essayée sur chaque piste active (alternance puis stage) :
@@ -154,10 +145,9 @@ def add_offer_from_url(settings: Settings, store: OfferStore, url: str, *, force
         say("Impossible de lire cette offre (page protégée ou structure inconnue).")
         return None
     say(f"Offre lue : {offer.title} | {offer.company} | {offer.location}")
-    llm = make_llm(settings) if use_ai else None
     status, reason, rejections = "rejected", "", []
     for track in tracks:
-        status, reason = decide(offer, track.filters, store, llm)
+        status, reason = decide(offer, track.filters, store)
         if status == "kept":
             break
         rejections.append(f"{track.label.lower()} : {reason}")
@@ -172,105 +162,44 @@ def add_offer_from_url(settings: Settings, store: OfferStore, url: str, *, force
         offer.flags.append(f"ajoutée avec --force malgré : {reason}")
         reason = "ajout manuel forcé"
     store.save(offer, "kept", reason)
-    say(f"Offre ajoutée comme {offer.kind} (statut : retenue). Lance `python -m jobbot generate` pour créer le CV et la lettre.")
+    say(f"Offre ajoutée comme {offer.kind} (statut : retenue). Lance `python -m jobbot letters` pour écrire sa lettre.")
     return offer
 
 
 # --------------------------------------------------------------------------
-# Étape 2 : génération des documents
+# Étape 2 : lettres de motivation
 # --------------------------------------------------------------------------
-def run_generate(settings: Settings, store: OfferStore, profile: Profile, *, limit: int | None = None,
-                 use_ai: bool = True, say: Say = print) -> list[Bundle]:
-    pending = store.list("kept")
+def run_letters(settings: Settings, store: OfferStore, profile: Profile, *, limit: int | None = None,
+                use_ai: bool = True, today: date | None = None, say: Say = print) -> list[Bundle]:
+    """Écrit la lettre de chaque offre retenue (ou en échec la fois précédente).
+
+    Une lettre en échec n'arrête pas les autres : l'offre passe `failed` et sera retentée au prochain lancement.
+    """
+    pending = store.list("kept", "failed")      # une lettre en échec est retentée au lancement suivant
     if limit:
         pending = pending[:limit]
     if not pending:
-        say("Aucune offre retenue en attente de génération.")
+        say("Aucune nouvelle offre en attente de lettre.")
         return []
-    # CV maître construit depuis profile.yaml (titre et accroche propres à chaque piste)
+    # Source de faits de la lettre : le CV reconstruit depuis profile.yaml (propre à chaque piste)
     masters = {kind: load_cv_master(settings, profile, kind) for kind in ("alternance", "stage")}
     llm = make_llm(settings) if use_ai else None
     if use_ai and llm is None:
-        say("! LLM_API_KEY absente : accroche du CV maître conservée et lettre = modèle config/lettre_modele.txt.")
-    settings.ensure_dirs()
+        say("! LLM_API_KEY absente : lettre = modèle config/lettre_modele*.txt.")
     bundles: list[Bundle] = []
     with PdfRenderer() as renderer:
         for item in pending:
             offer = item.offer
-            say(f"\nGénération : {offer.title} | {offer.company}")
+            say(f"\nLettre : {offer.title} | {offer.company}")
             try:
                 bundle = generate_bundle(offer, llm=llm, settings=settings, profile=profile,
-                                         master_md=masters[offer.kind], renderer=renderer)
-            except (DocumentError, OSError, ValueError) as exc:
+                                         master_md=masters[offer.kind], renderer=renderer, today=today)
+            except Exception as exc:                # jamais d'arrêt global : on passe à l'offre suivante
+                log.exception("Lettre impossible pour %s", offer.url)
                 say(f"  ! échec : {exc}")
-                store.update(offer.key, status="failed", reason=f"génération : {exc}")
+                store.update(offer.key, status="failed", reason=f"lettre : {exc}")
                 continue
-            store.update(offer.key, status="generated", folder=str(bundle.folder))
+            store.update(offer.key, status="ready", reason="; ".join(bundle.offer.flags), folder=str(bundle.folder))
             bundles.append(bundle)
             say(f"  -> {bundle.folder}")
     return bundles
-
-
-# --------------------------------------------------------------------------
-# Étapes 3 + 4 : validation humaine puis dépôt
-# --------------------------------------------------------------------------
-def run_apply(settings: Settings, store: OfferStore, profile: Profile, *, folders: list[str] | None = None,
-              limit: int | None = None, submit: bool = True, use_ai: bool = True, say: Say = print) -> None:
-    queue: list[tuple[Bundle, StoredOffer | None]] = []
-    if folders:
-        for folder in folders:
-            bundle = load_bundle(resolve_folder(settings, folder))
-            queue.append((bundle, store.get(bundle.offer.key)))
-    else:
-        items = store.list("generated")
-        if limit:
-            items = items[:limit]
-        for item in items:
-            try:
-                queue.append((load_bundle(Path(item.folder)), item))
-            except FileNotFoundError as exc:
-                say(f"! dossier ignoré ({exc})")
-    if not queue:
-        say("Aucun dossier prêt à envoyer. Lance d'abord `python -m jobbot generate`.")
-        return
-
-    masters = {kind: load_cv_master(settings, profile, kind) for kind in ("alternance", "stage")}
-    llm = make_llm(settings) if use_ai else None
-    if llm is None:
-        say("! LLM_API_KEY absente : remplissage des formulaires par règles seulement (sans IA).")
-
-    with persistent_context(settings, headless=False) as context:
-        for bundle, _ in queue:
-            offer = bundle.offer
-            decision = review.review_documents(context, bundle)
-            if decision == review.QUIT:
-                say("Arrêt demandé.")
-                break
-            if decision == review.NO:
-                _set(store, offer, "skipped", "refusée à la validation")
-                say("Offre passée.")
-                continue
-            result = apply_to_offer(context, bundle, llm=llm, profile=profile, settings=settings,
-                                    master_md=masters[offer.kind], submit=submit)
-            say(f"\nRésultat : {result.outcome.value} — {result.note}")
-            status = {Outcome.SENT: "applied", Outcome.SKIPPED: "skipped", Outcome.FAILED: "failed",
-                      Outcome.FILLED: "generated"}[result.outcome]
-            _set(store, offer, status, result.note, folder=str(bundle.folder))
-
-
-def resolve_folder(settings: Settings, arg: str) -> Path:
-    """Chemin complet, nom de dossier, ou simple préfixe (ex. « 03 ») dans outputs/candidatures."""
-    direct = Path(arg)
-    if direct.is_dir():
-        return direct
-    candidates = sorted(p for p in settings.outputs_dir.glob(f"{arg}*") if p.is_dir())
-    if not candidates:
-        raise FileNotFoundError(f"Aucun dossier de candidature ne correspond à « {arg} » dans {settings.outputs_dir}")
-    return candidates[0]
-
-
-def _set(store: OfferStore, offer: JobOffer, status: str, reason: str, folder: str = "") -> None:
-    if store.get(offer.key) is None:      # ancien dossier jamais enregistré : on l'ajoute
-        store.save(offer, status, reason, folder)
-    else:
-        store.update(offer.key, status=status, reason=reason, folder=folder or None)

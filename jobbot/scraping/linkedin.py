@@ -1,8 +1,7 @@
 """LinkedIn en mode « invité » : API publique des offres, sans connexion ni navigateur.
 
 C'est l'approche la plus légère et la moins risquée pour le compte : on lit seulement les
-pages publiques d'offres. La connexion à LinkedIn n'est nécessaire qu'à l'ÉTAPE 4
-(dépôt de candidature), voir submission/linkedin_auth.py.
+pages publiques d'offres, sans jamais se connecter.
 
 LinkedIn limite fortement les requêtes automatisées : en cas de réponse 429/999, le
 scraper s'arrête proprement pour cette session. Garde un volume raisonnable.
