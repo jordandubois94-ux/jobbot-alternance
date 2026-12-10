@@ -60,7 +60,7 @@ filters:
   include_ai: true       # accepte aussi les postes techniques en IA / machine learning / data science
   # Listes optionnelles pour affiner sans toucher au code :
   extra_title_exclude: []        # ex. ["wordpress", "magento"]
-  extra_school_keywords: []      # ex. ["nom d'une école à bloquer"]
+  extra_school_keywords: ["galileo"]   # écoles qui publient des « offres » pour recruter des élèves
   extra_places: []               # villes d'Île-de-France à ajouter
 
 # --------------------------------------------------------------------------------------------
@@ -87,7 +87,7 @@ stage:
   filters:
     # Ta période de disponibilité. Une offre qui annonce un début hors de cette période
     # (ou moins de 4 semaines avant la fin) est refusée. Sans date dans l'annonce : conservée.
-    available_from: "2027-04-28"
+    available_from: "2027-04-27"
     available_until: "2027-06-18"
     # Durée annoncée au-delà de laquelle l'offre est refusée (« stage de 6 mois »).
     # Entre ta période (~1,7 mois) et cette limite : offre gardée avec un point d'attention « à négocier ».
