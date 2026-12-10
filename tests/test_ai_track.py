@@ -20,6 +20,8 @@ def offer(title):
     "Alternance ingénieur IA générative / LLM",
     "Alternance AI Engineer",
     "Alternance Intelligence Artificielle - Python",
+    "Alternance en Machine-Learning H/F",
+    "Alternance Grands Modèles de Langage",
 ])
 def test_offres_ia_acceptees_avec_point_dattention(title):
     reason, flags = check_role(offer(title), FilterConfig.from_dict(ALT))
