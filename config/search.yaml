@@ -14,6 +14,10 @@ queries:
   - "alternance développeur front end"
   - "alternance développeur back end php"
   - "apprenti développeur web"
+  # Piste IA (domaine qui t'intéresse ; désactive avec filters.include_ai: false)
+  - "alternance développeur IA"
+  - "alternance intelligence artificielle python"
+  - "alternance machine learning"
 
 # Lieux (LinkedIn comprend « Paris, Île-de-France, France » ; les autres sites, le nom de ville).
 locations:
@@ -32,7 +36,8 @@ sites:
   linkedin_alertes:
     days: 14                     # e-mails d'alerte des N derniers jours (les offres déjà vues sont ignorées)
   francetravail:
-    keywords: ["developpeur web", "developpeur full stack", "developpeur front", "developpeur php"]
+    keywords: ["developpeur web", "developpeur full stack", "developpeur front", "developpeur php",
+               "intelligence artificielle", "machine learning", "developpeur IA"]
     region: "11"                 # 11 = Île-de-France
     published_since_days: 14     # 1, 3, 7, 14 ou 31
   labonnealternance:
@@ -52,6 +57,7 @@ filters:
   accepted_rhythms: ["2s/1s"]
   require_idf: true      # Île-de-France uniquement
   strict_web: false      # true : refuse aussi « développeur Java/Python » sans mot « web »
+  include_ai: true       # accepte aussi les postes techniques en IA / machine learning / data science
   # Listes optionnelles pour affiner sans toucher au code :
   extra_title_exclude: []        # ex. ["wordpress", "magento"]
   extra_school_keywords: []      # ex. ["nom d'une école à bloquer"]
@@ -70,6 +76,9 @@ stage:
     - "stage développeur front end"
     - "stage développeur php"
     - "stage web developer"
+    - "stage développeur IA"
+    - "stage intelligence artificielle python"
+    - "stage machine learning"
   sites:
     linkedin:
       job_type: "I"      # filtre LinkedIn « Stage » (f_JT=I)

@@ -63,6 +63,7 @@ class FilterConfig:
     accepted_rhythms: tuple[Rhythm, ...] = (Rhythm(2, 1, "w"),)
     require_idf: bool = True
     strict_web: bool = False          # True : refuse aussi les « développeur » non explicitement web
+    include_ai: bool = True           # True : accepte aussi les postes techniques en IA / machine learning
     extra_title_exclude: tuple[str, ...] = ()
     extra_school_keywords: tuple[str, ...] = ()
     extra_places: tuple[str, ...] = ()
@@ -95,7 +96,7 @@ class FilterConfig:
             kwargs["max_duration_months"] = float(data["max_duration_months"])
         if data.get("accepted_rhythms"):
             kwargs["accepted_rhythms"] = tuple(parse_rhythm_spec(s) for s in data["accepted_rhythms"])
-        for key in ("require_idf", "strict_web"):
+        for key in ("require_idf", "strict_web", "include_ai"):
             if key in data:
                 kwargs[key] = bool(data[key])
         for key in ("extra_title_exclude", "extra_school_keywords", "extra_places"):
@@ -238,21 +239,30 @@ _TITLE_EXCLUDE_HARD = re.compile(
     r"\b(?:designer|graphiste|business (?:developer|development|analyst)|"
     r"developpement (?:commercial|des affaires|durable)|marketing|commercial\w*|community manager|seo|"
     r"chef de projet|project manager|product owner|scrum master|rh|ressources humaines|comptab\w*|"
-    r"juridique|achats?|testeur|qa|recette|data (?:scientist|engineer|analyst)|machine learning|"
-    r"intelligence artificielle|support|helpdesk|technicien)\b"
+    r"juridique|achats?|testeur|qa|recette|data (?:engineer|analyst)|support|helpdesk|technicien)\b"
 )
 # Exclusions « souples » : ignorées si le titre contient clairement du web (ex. « web et mobile »).
 _TITLE_EXCLUDE_SOFT = re.compile(
     r"\b(?:devops|cloud|cyber\w*|securite|reseaux?|systemes?|sysadmin|administrateur|infrastructure|"
     r"sap|salesforce|abap|cobol|mainframe|mobile|ios|android|unity|jeux? video|embarque|electronique|"
-    r"robotique|bi|power bi|etl|dba|llm|ia generative|ia)\b"
+    r"robotique|bi|power bi|etl|dba)\b"
 )
+# Postes techniques en IA (domaine qui t'intéresse) : acceptés si include_ai, avec un point d'attention.
+_AI_TITLE = re.compile(
+    r"\b(?:ia|ai|intelligence artificielle|artificial intelligence|machine learning|deep learning|ml|"
+    r"llm|genai|ia generative|data scien\w*|nlp|computer vision|vision par ordinateur|mlops)\b"
+)
+AI_FLAG = "offre dans l'IA : domaine qui t'intéresse, vérifie que tes compétences (Python, web) collent"
 
 
 def check_role(offer: JobOffer, cfg: FilterConfig) -> tuple[str | None, list[str]]:
     title = norm(offer.title)
     if _TITLE_EXCLUDE_HARD.search(title) or any(k in title for k in cfg.extra_title_exclude):
         return f"poste hors cible ({offer.title})", []
+    if _AI_TITLE.search(title):
+        if not cfg.include_ai:
+            return f"poste hors cible ({offer.title})", []
+        return None, [AI_FLAG]
     strong = bool(_WEB_STRONG.search(title))
     if not strong and _TITLE_EXCLUDE_SOFT.search(title):
         return f"poste hors cible ({offer.title})", []

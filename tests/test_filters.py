@@ -84,7 +84,7 @@ def test_entreprise_normale_nest_pas_une_ecole():
 
 # --- Poste -------------------------------------------------------------------
 @pytest.mark.parametrize("title", [
-    "Alternance - Business Developer", "Alternance Data Scientist", "Alternance DevOps Cloud",
+    "Alternance - Business Developer", "Alternance DevOps Cloud",
     "Alternance Chef de projet digital", "Alternance Développeur mobile iOS", "Alternance Web Designer",
 ])
 def test_postes_hors_cible(title):
