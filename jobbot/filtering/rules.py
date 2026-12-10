@@ -250,8 +250,7 @@ _TITLE_EXCLUDE_SOFT = re.compile(
 # Postes techniques en IA (domaine qui t'intéresse) : acceptés si include_ai, avec un point d'attention.
 _AI_TITLE = re.compile(
     r"\b(?:ia|ai|intelligence artificielle|artificial intelligence|machine ?-?learning|deep ?-?learning|ml|"
-    r"(?:grands? )?modeles? de langage|
-    r"llm|genai|ia generative|data scien\w*|nlp|computer vision|vision par ordinateur|mlops)\b"
+    r"(?:grands? )?modeles? de langage|llm|genai|ia generative|data scien\w*|nlp|computer vision|vision par ordinateur|mlops)\b"
 )
 AI_FLAG = "offre dans l'IA : domaine qui t'intéresse, vérifie que tes compétences (Python, web) collent"
 
